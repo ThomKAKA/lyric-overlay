@@ -1,0 +1,490 @@
+import { app, BrowserWindow, globalShortcut, ipcMain, nativeImage, Tray, Menu, screen } from 'electron';
+import { execFile, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SpotifyctlSource } from './playback-source.ts';
+import { resolveLyrics } from './lrclib/client.ts';
+import { normalizeTrack, clean } from './lrclib/normalize.ts';
+import { dice } from './lrclib/rank.ts';
+import { DEFAULT_THEME, getTheme } from '../shared/themes.ts';
+import { normalizeFx } from '../shared/fx.ts';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const DATA = app.getPath('userData');
+try { fs.mkdirSync(DATA, { recursive: true }); } catch {}
+const LOG = path.join(DATA, 'overlay.log');
+const SHOT = path.join(DATA, 'shot.png');
+const SHOT_MODE = process.argv.includes('--shot');
+const DEMO = process.argv.includes('--demo');
+const UA = 'LyricOverlay/0.1.0 (https://github.com/ThomKAKA/lyric-overlay)';
+
+// ---------- 配置持久化 ----------
+const CONFIG = path.join(DATA, 'config.json');
+const DEFAULTS = { color: '', boxColor: '', radius: 22, textOpacity: 1, bgOpacity: 1, fontSize: 44, theme: DEFAULT_THEME, effect: 'flow', showFrame: true, mode: 'locked', x: null, y: null, w: 1100, h: 220 };
+let cfg = { ...DEFAULTS };
+try {
+  const raw = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+  if (raw && typeof raw === 'object') {
+    cfg = { ...DEFAULTS, ...raw };
+    // 旧配置没有 theme：颜色从固定配色改为跟随主题，避免所有主题都被白色覆盖。
+    if (!('theme' in raw)) cfg.color = '';
+    // 旧的单一 opacity：迁移成歌词/背景两个透明度。
+    if (Number.isFinite(raw.opacity)) {
+      if (!('textOpacity' in raw)) cfg.textOpacity = raw.opacity;
+      if (!('bgOpacity' in raw)) cfg.bgOpacity = raw.opacity;
+    }
+    delete cfg.opacity;
+    // 旧的 flow 开关：迁移成动效选择。
+    if (!('effect' in raw)) cfg.effect = raw.flow === false ? 'none' : 'flow';
+    delete cfg.flow;
+  }
+} catch {}
+
+const clampNum = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+function saveConfig(patch = {}) {
+  cfg = { ...cfg, ...patch };
+  try { fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2)); } catch (e) { log(`[config] save failed ${e?.message ?? e}`); }
+}
+// 把 bounds 夹进当前显示器工作区，尺寸下限 400×90，避免存坏值后窗口消失。
+function clampBounds(b) {
+  const wantW = clampNum(Math.round(b.w ?? DEFAULTS.w), 400, 12000);
+  const wantH = clampNum(Math.round(b.h ?? DEFAULTS.h), 90, 12000);
+  const probe = { x: Number.isFinite(b.x) ? b.x : 0, y: Number.isFinite(b.y) ? b.y : 0, width: wantW, height: wantH };
+  const wa = screen.getDisplayMatching(probe).workArea;
+  const w = clampNum(wantW, 400, wa.width);
+  const h = clampNum(wantH, 90, wa.height);
+  let x = Number.isFinite(b.x) ? Math.round(b.x) : Math.round(wa.x + (wa.width - w) / 2);
+  let y = Number.isFinite(b.y) ? Math.round(b.y) : Math.round(wa.y + wa.height - h - 60);
+  x = clampNum(x, wa.x, wa.x + wa.width - w);
+  y = clampNum(y, wa.y, wa.y + wa.height - h);
+  return { x, y, w, h };
+}
+
+fs.writeFileSync(LOG, '');
+const log = (m) => { try { fs.appendFileSync(LOG, `${new Date().toISOString()} ${m}\n`); } catch {} };
+
+const OFFSET_MS = Number(process.env.LYRICOVERLAY_OFFSET_MS ?? 0);
+
+// 开机自启开关（仅打包后的 exe 生效）：LyricOverlay.exe --install-autostart / --remove-autostart
+if (process.argv.includes('--install-autostart') || process.argv.includes('--remove-autostart')) {
+  const install = process.argv.includes('--install-autostart');
+  if (!app.isPackaged) {
+    log('[autostart] 开发模式不写注册表（请在打包后的 exe 上执行）');
+  } else {
+    const exe = process.execPath;
+    const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    try {
+      if (install) {
+        execFileSync('reg', ['add', key, '/v', 'LyricOverlay', '/t', 'REG_SZ', '/d', `"${exe}"`, '/f'], { windowsHide: true });
+        log(`[autostart] 已写入 HKCU Run -> ${exe}`);
+      } else {
+        execFileSync('reg', ['delete', key, '/v', 'LyricOverlay', '/f'], { windowsHide: true });
+        log('[autostart] 已移除 HKCU Run 条目');
+      }
+    } catch (e) {
+      log(`[autostart] 失败: ${e?.message ?? e}`);
+    }
+  }
+  process.exit(0);
+}
+
+// 悬浮层即使被遮挡/失焦也必须保持 60fps
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+
+if (!app.requestSingleInstanceLock()) app.exit(0);
+
+let win = null;
+let tray = null;
+let demoTimer = null;
+let demoPlaying = true;
+let demoElapsed = 0;
+let demoMark = 0;
+let currentMode = cfg.mode === 'edit' ? 'edit' : 'locked';
+const source = new SpotifyctlSource();
+
+// 退出过程中定时器/迟到回调可能仍持有旧 win：统一判活后再触碰，避免主进程未捕获异常。
+const alive = () => !!win && !win.isDestroyed() && !win.webContents.isDestroyed();
+function send(channel, payload) {
+  if (!alive()) return;
+  win.webContents.send(channel, payload);
+}
+
+let gen = 0;
+let key = '';
+let doc = null;
+let lastTrack = null;
+let lastTick = null;
+let lastOutcome = null;
+
+const trackKey = (f) => `${f.artist}|${f.title}|${Math.round(f.durMs / 1000)}`;
+
+// 跟随 Spotify：Spotify 不在时隐藏悬浮层，一出现就自动显示。
+let spotifyRunning = false;
+function refreshSpotifyPresence() {
+  execFile('tasklist', ['/FI', 'IMAGENAME eq Spotify.exe', '/NH'], { windowsHide: true }, (err, stdout) => {
+    if (SHOT_MODE || DEMO) { if (alive() && !win.isVisible()) win.showInactive(); return; }
+    const running = !err && /spotify\.exe/i.test(stdout);
+    if (running !== spotifyRunning) {
+      spotifyRunning = running;
+      log(`[spotify] running=${running}`);
+    }
+    if (!alive()) return;
+    // 编辑态始终可见，否则用户在 Spotify 未开时无法调整布局。
+    if (running || currentMode === 'edit') { if (!win.isVisible()) showOverlay(); }
+    else hideOverlay();
+  });
+}
+
+function createWindow() {
+  const b = clampBounds(cfg);
+  win = new BrowserWindow({
+    x: b.x, y: b.y, width: b.w, height: b.h,
+    frame: false, transparent: true, backgroundColor: '#00000000',
+    resizable: false, movable: false, minimizable: false, maximizable: false,
+    fullscreenable: false, hasShadow: false, skipTaskbar: true,
+    alwaysOnTop: true, focusable: true, show: false,
+    webPreferences: {
+      preload: path.join(here, '..', 'preload', 'preload.mjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+    },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver', 1);
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // 锁定态整窗点击穿透（不转发合成事件）：背后的窗口/网页照常可点。
+  win.setIgnoreMouseEvents(true);
+  win.loadFile(path.join(here, '..', 'renderer', 'index.html'));
+  win.once('ready-to-show', () => { if (SHOT_MODE || DEMO || spotifyRunning || currentMode === 'edit') win.showInactive(); });
+  win.webContents.on('console-message', (_e, _lvl, msg) => log(`[renderer] ${msg}`));
+  return win;
+}
+
+// 锁定：全穿透不可拖；编辑：可点、可拖、可缩放，并显示边框与工具栏。
+function applyMode(mode, persist = true) {
+  currentMode = mode === 'edit' ? 'edit' : 'locked';
+  const edit = currentMode === 'edit';
+  if (alive()) {
+    if (edit) win.setIgnoreMouseEvents(false);
+    // 锁定态保持穿透，但转发移动事件，供渲染层判断是否悬停在 BB-8 上。
+    else win.setIgnoreMouseEvents(true, { forward: true });
+    win.setMovable(edit);
+    win.setResizable(edit);
+    if (edit && !win.isVisible()) showOverlay();
+    send('overlay:mode', { mode: currentMode });
+  }
+  if (persist) saveConfig({ mode: currentMode });
+  refreshTrayMenu();
+  log(`[mode] ${currentMode}`);
+}
+
+function toggleMode() {
+  applyMode(currentMode === 'edit' ? 'locked' : 'edit');
+}
+
+function playPause() {
+  if (DEMO) {
+    demoPlaying = !demoPlaying;
+    demoMark = Date.now();
+    log(`[transport] demo ${demoPlaying ? 'play' : 'pause'}`);
+    return;
+  }
+  const ok = source.send('toggle');
+  log(`[transport] toggle sent=${ok}`);
+}
+
+// 窗口显隐带内容淡入淡出：隐藏时先让渲染层淡出，再真正隐藏。
+let visTimer = null;
+function showOverlay() {
+  if (!alive()) return;
+  if (visTimer) { clearTimeout(visTimer); visTimer = null; }
+  if (!win.isVisible()) win.showInactive();
+  setTimeout(() => send('overlay:visibility', { visible: true }), 40);
+}
+function hideOverlay() {
+  if (!alive() || !win.isVisible()) return;
+  send('overlay:visibility', { visible: false });
+  if (visTimer) clearTimeout(visTimer);
+  visTimer = setTimeout(() => {
+    visTimer = null;
+    if (alive()) win.hide();
+  }, 190);
+}
+
+function persistBounds() {
+  if (!alive()) return;
+  const b = win.getBounds();
+  saveConfig({ x: b.x, y: b.y, w: b.width, h: b.height });
+}
+
+function refreshTrayMenu() {
+  if (!tray) return;
+  try {
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '播放 / 暂停', click: () => playPause() },
+      { type: 'separator' },
+      { label: '编辑布局', type: 'checkbox', checked: currentMode === 'edit', click: () => toggleMode() },
+      { label: '显示', click: () => showOverlay() },
+      { label: '隐藏', click: () => hideOverlay() },
+      { type: 'separator' },
+      { label: '退出', click: () => app.quit() },
+    ]));
+  } catch (e) {
+    log(`[tray] menu failed ${e?.message ?? e}`);
+  }
+}
+
+function createTray() {
+  const iconPath = path.join(here, '..', '..', 'assets', 'tray.png');
+  if (!fs.existsSync(iconPath)) { log(`[tray] icon missing: ${iconPath}`); return; }
+  try {
+    tray = new Tray(nativeImage.createFromPath(iconPath));
+    tray.setToolTip('桌面歌词');
+    tray.on('click', () => toggleMode());
+    refreshTrayMenu();
+    log('[tray] created');
+  } catch (e) {
+    log(`[tray] failed ${e?.message ?? e}`);
+  }
+}
+
+// ---------- 专辑封面取色：iTunes 搜索（无需账号），失败由渲染层哈希兜底 ----------
+const coverCache = new Map();
+async function fetchCover(q) {
+  const title = String(q?.title || '').slice(0, 200);
+  const artist = String(q?.artist || '').slice(0, 200);
+  if (!title) return null;
+  const key = `${artist}|${title}|${String(q?.album || '').slice(0, 200)}`;
+  if (coverCache.has(key)) return coverCache.get(key);
+  let out = null;
+  try {
+    const term = `${artist} ${title}`.trim();
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=10`;
+    const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(7000) });
+    if (res.ok) {
+      const j = await res.json();
+      const items = Array.isArray(j?.results) ? j.results : [];
+      const nq = normalizeTrack({ title, artist });
+      let best = null;
+      let bestScore = 0;
+      for (const it of items) {
+        const ts = dice(nq.title, clean(String(it.trackName || '')));
+        const as = dice(nq.artist, clean(String(it.artistName || '')));
+        const score = ts * 0.65 + as * 0.35;
+        if (score > bestScore) { bestScore = score; best = it; }
+      }
+      if (best && bestScore >= 0.45) {
+        let art = String(best.artworkUrl100 || '');
+        if (art) {
+          art = art.replace(/100x100bb/, '600x600bb');
+          const ir = await fetch(art, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+          const ct = (ir.headers.get('content-type') || '').split(';')[0];
+          if (ir.ok && ct.startsWith('image/')) {
+            const buf = Buffer.from(await ir.arrayBuffer());
+            if (buf.length <= 4_000_000) out = { dataUrl: `data:${ct};base64,${buf.toString('base64')}` };
+          }
+        }
+      }
+    }
+  } catch (e) {
+    log(`[cover] ${e?.message ?? e}`);
+  }
+  if (coverCache.size > 300) coverCache.clear();
+  coverCache.set(key, out);
+  log(`[cover] ${out ? 'hit' : 'miss'} ${artist} — ${title}`);
+  return out;
+}
+
+function wireSource() {
+  source.onError((m) => log(`[source] ${m}`));
+  source.onFrame((f) => {
+    if (!f.title) return;
+    const k = trackKey(f);
+    if (k !== key) {
+      key = k;
+      gen++;
+      const myGen = gen;
+      doc = null;
+      lastOutcome = null;
+      lastTrack = { gen, artist: f.artist, title: f.title, album: f.album, durMs: f.durMs };
+      send('track:changed', lastTrack);
+      log(`[track] gen=${gen} ${f.artist} — ${f.title}`);
+      resolveLyrics(
+        { title: f.title, artist: f.artist, album: f.album, durationMs: f.durMs, trackKey: k },
+        { userAgent: UA },
+      ).then((r) => {
+        if (myGen !== gen) return; // 迟到的旧曲目响应
+        if (r.status === 'ok') {
+          doc = r.doc;
+          if (OFFSET_MS) r.doc.offsetMs = OFFSET_MS;
+          lastOutcome = { kind: 'ok', doc: r.doc };
+          send('lyric:ready', { gen, doc: r.doc });
+          log(`[lyric] gen=${gen} ok level=${r.doc.level} lines=${r.doc.lines.length}`);
+        } else {
+          lastOutcome = { kind: 'missing', reason: r.reason };
+          send('lyric:missing', { gen, reason: r.reason });
+          log(`[lyric] gen=${gen} missing ${r.reason}`);
+        }
+      }).catch((e) => log(`[lyric] resolve error ${e?.message ?? e}`));
+    }
+    lastTick = { gen, status: f.status, posMs: f.posMs, durMs: f.durMs };
+    send('playback:tick', lastTick);
+  });
+  source.start();
+}
+
+function startDemo() {
+  if (!alive()) return;
+  gen = 1;
+  lastTrack = { gen: 1, artist: 'Demo', title: 'Demo Song', album: '', durMs: 30000 };
+  lastOutcome = {
+    kind: 'ok',
+    doc: {
+      trackKey: 'demo', recordId: 0, level: 'word', offsetMs: 0,
+      lines: [
+        {
+          t0: 500, t1: 6000, text: 'The city lights are drifting slowly',
+          words: [
+            { t0: 500, t1: 1500, text: 'The ' },
+            { t0: 1500, t1: 2500, text: 'city ' },
+            { t0: 2500, t1: 4000, text: 'lights ' },
+            { t0: 4000, t1: 5200, text: 'are ' },
+            { t0: 5200, t1: 6000, text: 'drifting slowly' },
+          ],
+        },
+        { t0: 6200, t1: 11000, text: 'Let the evening carry us away', words: null },
+        { t0: 11200, t1: 16000, text: 'We are exactly where we need to be', words: null },
+      ],
+    },
+  };
+  send('track:changed', lastTrack);
+  send('lyric:ready', { gen: 1, doc: lastOutcome.doc });
+  log('[demo] 合成时间轴已注入');
+  demoPlaying = true;
+  demoElapsed = 0;
+  demoMark = Date.now();
+  demoTimer = setInterval(() => {
+    if (!alive()) { clearInterval(demoTimer); demoTimer = null; return; }
+    const now = Date.now();
+    if (demoPlaying) demoElapsed += Math.min(1000, now - demoMark);
+    demoMark = now;
+    send('playback:tick', { gen: 1, status: demoPlaying ? 'PLAYING' : 'PAUSED', posMs: demoElapsed, durMs: 30000 });
+  }, 200);
+}
+
+ipcMain.on('overlay:ready', () => {
+  if (DEMO) { startDemo(); return; }
+  // 渲染层就绪晚于首帧时补发当前状态，避免错过切歌/歌词事件。
+  if (!alive()) return;
+  send('overlay:mode', { mode: currentMode });
+  if (lastTrack) send('track:changed', lastTrack);
+  if (lastTick) send('playback:tick', lastTick);
+  if (lastOutcome?.kind === 'ok') send('lyric:ready', { gen: lastTrack.gen, doc: lastOutcome.doc });
+  if (lastOutcome?.kind === 'missing') send('lyric:missing', { gen: lastTrack.gen, reason: lastOutcome.reason });
+  log(`[bootstrap] track=${!!lastTrack} tick=${!!lastTick} outcome=${lastOutcome?.kind ?? 'none'}`);
+});
+ipcMain.handle('overlay:get-settings', () => ({
+  color: cfg.color,
+  boxColor: cfg.boxColor,
+  radius: cfg.radius,
+  textOpacity: cfg.textOpacity,
+  bgOpacity: cfg.bgOpacity,
+  fontSize: cfg.fontSize,
+  theme: cfg.theme,
+  effect: cfg.effect,
+  showFrame: cfg.showFrame,
+  mode: currentMode,
+}));
+ipcMain.on('overlay:set-settings', (_e, patch) => {
+  if (!patch || typeof patch !== 'object') return;
+  const next = {};
+  if (typeof patch.color === 'string') next.color = patch.color;
+  if (typeof patch.boxColor === 'string') next.boxColor = patch.boxColor;
+  if (typeof patch.theme === 'string') next.theme = getTheme(patch.theme).id;
+  if (typeof patch.effect === 'string') next.effect = normalizeFx(patch.effect);
+  if (Number.isFinite(patch.radius)) next.radius = clampNum(Number(patch.radius), 0, 44);
+  if (Number.isFinite(patch.textOpacity)) next.textOpacity = clampNum(Number(patch.textOpacity), 0.1, 1);
+  if (Number.isFinite(patch.bgOpacity)) next.bgOpacity = clampNum(Number(patch.bgOpacity), 0, 1);
+  if (Number.isFinite(patch.fontSize)) next.fontSize = clampNum(Number(patch.fontSize), 24, 72);
+  if (typeof patch.showFrame === 'boolean') next.showFrame = patch.showFrame;
+  if (Object.keys(next).length) saveConfig(next);
+});
+ipcMain.on('overlay:set-mode', (_e, mode) => {
+  const next = mode === 'edit' ? 'edit' : 'locked';
+  if (next === currentMode) return;
+  if (next === 'locked') persistBounds();
+  applyMode(next);
+});
+ipcMain.on('overlay:resize', (_e, size) => {
+  if (!alive() || !size) return;
+  const b = win.getBounds();
+  const w = clampNum(Math.round(Number(size.w) || b.width), 400, 12000);
+  const h = clampNum(Math.round(Number(size.h) || b.height), 90, 12000);
+  const wa = screen.getDisplayMatching({ x: b.x, y: b.y, width: w, height: h }).workArea;
+  win.setSize(clampNum(w, 400, wa.width), clampNum(h, 90, wa.height));
+});
+ipcMain.handle('overlay:cover', (_e, q) => fetchCover(q));
+ipcMain.on('overlay:play-pause', () => playPause());
+ipcMain.on('overlay:hover', (_e, hover) => {
+  if (!alive() || currentMode === 'edit') return;
+  if (hover) win.setIgnoreMouseEvents(false);
+  else win.setIgnoreMouseEvents(true, { forward: true });
+});
+ipcMain.on('overlay:hide', () => hideOverlay());
+ipcMain.on('overlay:report', (_e, m) => log(`[r] ${m}`));
+ipcMain.on('overlay:quit', () => app.quit());
+
+app.whenReady().then(async () => {
+  log(`[main] ready offset=${OFFSET_MS} shot=${SHOT_MODE}`);
+  createWindow();
+  applyMode(process.argv.includes('--edit') ? 'edit' : currentMode, false);
+  createTray();
+  if (!DEMO) wireSource();
+  setInterval(refreshSpotifyPresence, 4000);
+  refreshSpotifyPresence();
+
+  const okL = globalShortcut.register('Control+Alt+L', () => {
+    log('[hotkey] toggle mode');
+    toggleMode();
+  });
+  const okQ = globalShortcut.register('Control+Alt+Q', () => { log('[hotkey] quit'); app.quit(); });
+  const okP = globalShortcut.register('Control+Alt+Space', () => { log('[hotkey] play/pause'); playPause(); });
+  log(`[hotkey] register L=${okL} Q=${okQ} P=${okP}`);
+
+  if (SHOT_MODE) {
+    setTimeout(async () => {
+      try {
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(SHOT, img.toPNG());
+        const bmp = img.toBitmap();
+        let minA = 255, maxA = 0, zero = 0, opaque = 0;
+        for (let i = 3; i < bmp.length; i += 4) {
+          const a = bmp[i];
+          if (a < minA) minA = a;
+          if (a > maxA) maxA = a;
+          if (a === 0) zero++;
+          if (a > 200) opaque++;
+        }
+        const px = bmp.length / 4;
+        log(`[shot] ${SHOT} alpha min=${minA} max=${maxA} 透明像素=${((100 * zero) / px).toFixed(1)}% 不透明像素=${((100 * opaque) / px).toFixed(1)}%`);
+        log(`[shot] ${minA === 0 && zero / px > 0.3 ? '透明生效' : '疑似不透明/黑底'}`);
+      } catch (e) {
+        log(`[shot] error ${e?.message ?? e}`);
+      }
+      app.quit();
+    }, 3000);
+    return;
+  }
+});
+
+app.on('will-quit', () => {
+  if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+  try { persistBounds(); } catch {}
+  globalShortcut.unregisterAll();
+  source.stop();
+});
+app.on('window-all-closed', () => app.quit());

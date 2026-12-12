@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+
+*.log
+electron-run.out
+electron-win32-x64.zip
+
+# 本地截图与调试产物
+.shot-profile/
+.shot-light/
+shots/
+
+.DS_Store
+Thumbs.db

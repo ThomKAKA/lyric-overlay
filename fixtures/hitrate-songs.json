@@ -1,0 +1,19 @@
+{
+  "note": "命中率的真实样本清单。title/artist/album 必须来自 SMTC 原始值（保持脏数据），durationMs 为 SMTC 实测值。",
+  "tracks": [
+    {
+      "title": "飛機場的10:30",
+      "artist": "陶喆",
+      "album": "陶喆同名專輯",
+      "durationMs": 277773,
+      "source": "smtc-real"
+    },
+    {
+      "title": "愛, 很簡單",
+      "artist": "陶喆",
+      "album": "陶喆同名專輯",
+      "durationMs": 269533,
+      "source": "smtc-real"
+    }
+  ]
+}

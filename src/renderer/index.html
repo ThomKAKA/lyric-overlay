@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <title>Lyric Overlay</title>
+  <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+  <div id="root" class="locked">
+    <div id="stage">
+      <div id="card">
+        <canvas id="fx"></canvas>
+        <div id="body">
+          <div id="bbcol">
+            <button id="bb8" class="playing" type="button" title="播放 / 暂停（Ctrl+Alt+空格）" aria-label="播放或暂停">
+              <i class="bb-dust d1"></i>
+              <i class="bb-dust d2"></i>
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <defs>
+                  <radialGradient id="bbBall" cx="36%" cy="30%" r="78%">
+                    <stop offset="0%" stop-color="#ffffff" />
+                    <stop offset="72%" stop-color="#f5f6f8" />
+                    <stop offset="100%" stop-color="#e4e8ed" />
+                  </radialGradient>
+                  <radialGradient id="bbGloss" cx="35%" cy="30%" r="60%">
+                    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9" />
+                    <stop offset="60%" stop-color="#ffffff" stop-opacity="0" />
+                  </radialGradient>
+                  <radialGradient id="bbPlate" cx="35%" cy="30%" r="75%">
+                    <stop offset="0%" stop-color="#f4f6f8" />
+                    <stop offset="100%" stop-color="#d9dee5" />
+                  </radialGradient>
+                  <radialGradient id="bbShadow" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stop-color="rgba(0,0,0,.22)" />
+                    <stop offset="70%" stop-color="rgba(0,0,0,.1)" />
+                    <stop offset="100%" stop-color="rgba(0,0,0,0)" />
+                  </radialGradient>
+                  <clipPath id="bb8Body"><circle cx="32" cy="42" r="18.5" /></clipPath>
+                </defs>
+                <ellipse cx="32" cy="60.5" rx="17" ry="3.4" fill="url(#bbShadow)" />
+                <g class="bb-robot">
+                  <circle cx="32" cy="42" r="18.5" fill="url(#bbBall)" stroke="rgba(20,24,32,.92)" stroke-width="1.5" />
+                  <g clip-path="url(#bb8Body)">
+                    <g class="bb-spin">
+                      <path d="M21.58 37.14 A11.5 11.5 0 0 1 42.42 37.14" fill="none" stroke="#f39a1b" stroke-width="4" stroke-linecap="round" />
+                      <path d="M41.96 33.64 A13 13 0 0 1 44.22 46.45" fill="none" stroke="#cdd2d8" stroke-width="4.5" stroke-linecap="round" />
+                      <path d="M39.75 28.58 A15.5 15.5 0 0 1 45.42 49.75" fill="none" stroke="#f39a1b" stroke-width="3.6" stroke-linecap="round" />
+                      <circle cx="24.5" cy="47.5" r="9" fill="none" stroke="#f39a1b" stroke-width="4.6" />
+                      <circle cx="24.5" cy="47.5" r="6.2" fill="url(#bbPlate)" stroke="#c9ced5" stroke-width="1.2" />
+                      <circle cx="24.5" cy="47.5" r="1.5" fill="#b7bdc6" />
+                      <circle cx="19.5" cy="34" r="1.2" fill="#c9ced5" />
+                      <circle cx="43" cy="29" r="1.4" fill="#c9ced5" />
+                      <circle cx="44.5" cy="53" r="1.2" fill="#c9ced5" />
+                    </g>
+                    <ellipse cx="22.8" cy="30" rx="8.5" ry="6" fill="url(#bbGloss)" opacity=".22" transform="rotate(-24 22.8 30)" />
+                  </g>
+                  <g class="bb-head">
+                    <line x1="26.5" y1="14" x2="26.5" y2="5.5" stroke="#3b4149" stroke-width="1.1" stroke-linecap="round" />
+                    <circle cx="26.5" cy="4.6" r="1.3" fill="#4a5058" />
+                    <line x1="36.5" y1="14.5" x2="39" y2="8.4" stroke="#3b4149" stroke-width="1" stroke-linecap="round" />
+                    <circle cx="39.3" cy="7.6" r="1.1" fill="#4a5058" />
+                    <path d="M18.8 29 A13.2 15 0 0 1 45.2 29 Z" fill="#ffffff" stroke="rgba(20,24,32,.92)" stroke-width="1.5" stroke-linejoin="round" />
+                    <ellipse cx="26.5" cy="16.8" rx="6.4" ry="4.6" fill="url(#bbGloss)" opacity=".45" transform="rotate(-18 26.5 16.8)" />
+                    <circle cx="25.6" cy="20.8" r="3.6" fill="#171b21" />
+                    <circle cx="24.7" cy="19.7" r="0.95" fill="#ffffff" opacity=".9" />
+                    <circle cx="35.2" cy="21.2" r="2.1" fill="#20242b" />
+                    <rect x="37.4" y="16.4" width="3" height="2.4" rx="0.7" fill="#f39a1b" />
+                    <rect x="39.1" y="21.5" width="2.6" height="2.2" rx="0.7" fill="#f39a1b" />
+                  </g>
+                </g>
+              </svg>
+            </button>
+          </div>
+          <div id="textcol">
+            <div id="line" class="current">
+              <div class="layer dim" id="dim"></div>
+              <div class="layer fill" id="fill"></div>
+            </div>
+            <div id="next"></div>
+          </div>
+        </div>
+        <div id="bar"><i id="barFill"></i><i id="barHead"></i></div>
+      </div>
+    </div>
+
+    <div id="toolbar">
+      <div id="tbScroll">
+        <label class="tb">主题<select id="theme"></select></label>
+        <label class="tb">动效<select id="effect"></select></label>
+        <label class="tb" title="文字强调色">色<input id="color" type="color" value="#ffffff" /></label>
+        <label class="tb" title="歌词框背景色">框色<input id="boxColor" type="color" value="#22333a" /></label>
+        <label class="tb" title="歌词框圆角（形状）">圆角<input id="radius" type="range" min="0" max="44" step="2" value="22" /></label>
+        <label class="tb" title="歌词透明度">词透<input id="textOpacity" type="range" min="0.1" max="1" step="0.02" value="1" /></label>
+        <label class="tb" title="歌词框透明度">框透<input id="bgOpacity" type="range" min="0" max="1" step="0.05" value="1" /></label>
+        <label class="tb">字号<input id="fontSize" type="range" min="24" max="72" step="1" value="44" /></label>
+        <span id="size"></span>
+      </div>
+      <button id="frameBtn" class="on" title="显示/隐藏编辑边框">框边</button>
+      <button id="done">完成</button>
+      <button id="hide">隐藏</button>
+    </div>
+
+    <div id="resize" title="拖动缩放"></div>
+  </div>
+  <script type="module" src="../../dist/renderer.js"></script>
+</body>
+</html>

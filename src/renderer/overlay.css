@@ -1,0 +1,453 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root { --ease: cubic-bezier(0.22, 0.75, 0.25, 1); }
+/* 注册成颜色后，主题切换时渐变文字也能平滑过渡。 */
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+@property --text-base { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+html, body {
+  width: 100%; height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body {
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "PingFang SC", sans-serif;
+}
+
+#root {
+  position: relative;
+  width: 100%; height: 100%;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+#root.hidden { opacity: 0; transform: scale(0.985); }
+/* 编辑态：虚线边框精确标出占屏范围，形状跟随「圆角」。 */
+#root.edit {
+  border-radius: var(--radius, 22px);
+  outline: 2px dashed rgba(96, 165, 250, 0.95);
+  outline-offset: -2px;
+}
+#root.edit.no-frame { outline: none; }
+
+#stage {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0 26px;
+  cursor: default;
+  transition: padding-top 0.24s var(--ease);
+}
+#root.edit #stage {
+  -webkit-app-region: drag;
+  cursor: grab;
+  padding-top: 34px;
+}
+
+/* ---------- 毛玻璃卡片 ---------- */
+#card {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--card-pad-y, 16px) var(--card-pad-x, 30px);
+  border-radius: var(--radius, 22px);
+  font-family: var(--card-font, inherit);
+}
+
+/* 左侧固定图标列 + 右侧歌词列：长句只会占满歌词列，绝不压到 BB-8。 */
+#body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+}
+#bbcol {
+  flex: 0 0 40px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#textcol {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--card-gap, 8px);
+}
+/* 背景单独一层，便于与歌词透明度分开调节。 */
+#card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: var(--radius, 22px);
+  background: var(--card-bg, linear-gradient(160deg, rgba(30,52,58,0.66), rgba(13,25,31,0.58)));
+  border: 1px solid var(--card-border, rgba(178,220,218,0.2));
+  /* 不再向窗口外投阴影：避免在桌面上形成一圈灰晕，只保留卡面内部光影。 */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 2px 10px -8px rgba(255, 255, 255, 0.3),
+    inset 16px 0 22px -20px rgba(0, 0, 0, 0.2),
+    inset -16px 0 22px -20px rgba(0, 0, 0, 0.16),
+    inset 0 -26px 36px -30px rgba(0, 0, 0, 0.18);
+  opacity: var(--bg-opacity, 1);
+  transition: background 0.35s ease, box-shadow 0.35s ease, border-color 0.35s ease;
+  pointer-events: none;
+}
+/* 整体光：顶边轮廓光、斜向玻璃反光、左上受光、右下暗角。 */
+#card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: var(--radius, 22px);
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.2) 16%, rgba(255, 255, 255, 0.2) 84%, rgba(255, 255, 255, 0) 100%) 0 0 / 100% 1px no-repeat,
+    linear-gradient(112deg, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0.05) 47%, rgba(255, 255, 255, 0) 58%),
+    radial-gradient(130% 120% at 18% -12%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 55%),
+    radial-gradient(120% 130% at 88% 118%, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0) 60%);
+  opacity: var(--bg-opacity, 1);
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+/* ---------- BB-8 播放/暂停 ---------- */
+#bb8 {
+  display: block;
+  position: relative;
+  width: 38px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--next, rgba(255, 255, 255, 0.5));
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  opacity: 0.6;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  pointer-events: auto;
+}
+#bb8:hover,
+#bb8.hot,
+#bb8:focus-visible {
+  opacity: 1;
+  transform: scale(1.06);
+  outline: none;
+}
+#bb8:active { transform: scale(0.94); transition-duration: 0.08s; }
+/* 悬停时身后透出一圈暖光，和冲刺动作呼应。 */
+#bb8::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(243, 154, 27, 0.16), rgba(243, 154, 27, 0) 72%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s var(--ease);
+}
+#bb8.hot::before,
+#bb8:hover::before { opacity: 1; }
+#bb8 svg {
+  display: block;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+/* 悬停冲刺：身体前倾，球体滚动，头部随动，左侧扬起灰尘（仅在悬停时运行）。 */
+.bb-robot {
+  transform-box: view-box;
+  transform-origin: 32px 60px;
+  transition: transform 0.26s var(--ease);
+}
+#bb8.hot .bb-robot,
+#bb8:hover .bb-robot { transform: rotate(9deg) translateX(1px); }
+.bb-spin {
+  transform-box: view-box;
+  transform-origin: 32px 42px;
+}
+#bb8.hot .bb-spin,
+#bb8:hover .bb-spin { animation: bbRoll 1.3s linear infinite; }
+@keyframes bbRoll { to { transform: rotate(360deg); } }
+.bb-head {
+  transform-box: view-box;
+  transform-origin: 32px 29px;
+}
+#bb8.hot .bb-head,
+#bb8:hover .bb-head { animation: bbHeadWobble 0.7s ease-in-out infinite alternate; }
+@keyframes bbHeadWobble {
+  from { transform: rotate(-1.8deg); }
+  to { transform: rotate(2.2deg); }
+}
+.bb-dust {
+  position: absolute;
+  z-index: 0;
+  left: -3px;
+  bottom: 5px;
+  width: 11px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(180, 186, 196, 0.95), transparent 72%);
+  opacity: 0;
+  pointer-events: none;
+}
+.bb-dust.d2 {
+  left: 3px;
+  bottom: 0;
+  width: 8px;
+  height: 7px;
+}
+#bb8.hot .bb-dust,
+#bb8:hover .bb-dust { animation: bbDust 0.95s ease-out infinite; }
+#bb8.hot .bb-dust.d2,
+#bb8:hover .bb-dust.d2 { animation-delay: 0.34s; }
+@keyframes bbDust {
+  0% { opacity: 0; transform: translate(2px, 0) scale(0.35); }
+  25% { opacity: 0.6; }
+  100% { opacity: 0; transform: translate(-11px, 4px) scale(1.8); }
+}
+/* 持续动画在透明窗口里 GPU 开销很高，改为播放/暂停切换时的一次性回弹。 */
+#bb8.tap svg { animation: bbTap 0.42s var(--ease); }
+@keyframes bbTap {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.12); }
+  62% { transform: scale(0.97); }
+  100% { transform: scale(1); }
+}
+/* 暂停时右下角的小三角提示“点我继续” */
+#bb8::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  bottom: 3px;
+  border-left: 6px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  opacity: 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  transition: opacity 0.18s ease;
+}
+#bb8.paused::after { opacity: 0.75; }
+
+/* ---------- 动效画布：11 种动效由 Canvas 绘制 ---------- */
+#fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius, 22px);
+  pointer-events: none;
+  opacity: var(--bg-opacity, 1);
+  transition: opacity 0.24s var(--ease);
+}
+#fx.fading { opacity: 0; }
+
+#line {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  max-width: 100%;
+  font-size: var(--font-size, 44px);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-align: center;
+  opacity: var(--text-opacity, 1);
+  transition: --accent 0.4s ease, --text-base 0.4s ease;
+}
+
+.layer {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.dim {
+  position: relative;
+  color: var(--dim, rgba(255, 255, 255, 0.34));
+  text-shadow: var(--text-shadow, 0 2px 10px rgba(0, 0, 0, 0.55));
+  transition: color 0.4s ease, text-shadow 0.4s ease;
+}
+
+/* 已唱部分：白（或墨）→ 主题强调色的渐变，用 clip-path 做卡拉OK推进。 */
+.fill {
+  position: absolute;
+  top: 0; left: 0;
+  max-width: 100%;
+  background-image: linear-gradient(90deg, var(--text-base, #ffffff) 0%, var(--accent, #ffffff) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  text-shadow: var(--text-shadow, 0 2px 10px rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+  clip-path: inset(0 calc(100% - var(--x, 0px)) 0 0);
+  will-change: clip-path;
+  transition: text-shadow 0.4s ease;
+}
+
+#next {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  font-size: calc(var(--font-size, 44px) * 0.6);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--next, rgba(255, 255, 255, 0.45));
+  text-shadow: var(--text-shadow, 0 2px 10px rgba(0, 0, 0, 0.55));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: var(--text-opacity, 1);
+  transition: color 0.4s ease, text-shadow 0.4s ease;
+}
+#next:empty { display: none; }
+
+/* 底部进度条 */
+#bar {
+  position: absolute;
+  z-index: 1;
+  left: 18px; right: 18px; bottom: 7px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--bar-track, rgba(255, 255, 255, 0.12));
+  overflow: visible;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.12);
+  transition: background-color 0.4s ease;
+}
+#barFill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: var(--bar, #ffffff);
+  border-radius: 2px;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--bar, #ffffff) 55%, transparent);
+  will-change: transform;
+  transition: background-color 0.4s ease;
+}
+/* 进度头部的发光亮点，像光沿着轨道推进 */
+#barHead {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bar, #ffffff) 40%, #ffffff);
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--bar, #ffffff) 55%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: background-color 0.4s ease, box-shadow 0.4s ease, opacity 0.2s ease;
+}
+/* 只有歌名时隐藏进度条 */
+#card.title-only #bar { visibility: hidden; }
+
+/* 换句时的轻微上浮淡入 */
+.swap { animation: swapIn 0.34s var(--ease); }
+@keyframes swapIn {
+  from { opacity: 0.25; transform: translateY(5px); filter: blur(2.5px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+/* ---------- 编辑态工具栏 ---------- */
+#toolbar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: #e5e7eb;
+  background: rgba(15, 18, 26, 0.82);
+  border-radius: 0 0 8px 8px;
+  -webkit-app-region: no-drag;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  transition: opacity 0.2s var(--ease), transform 0.2s var(--ease), visibility 0.2s;
+}
+#root.edit #toolbar { opacity: 1; visibility: visible; transform: none; }
+
+/* 窄窗时控件横向滚动，右侧按钮始终可见。 */
+#tbScroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+#tbScroll::-webkit-scrollbar { display: none; }
+#tbScroll > * { flex: 0 0 auto; }
+
+#toolbar .tb {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+#toolbar select {
+  font: inherit;
+  color: #e5e7eb;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 5px;
+  padding: 1px 3px;
+  cursor: pointer;
+}
+#toolbar select option { color: #111827; }
+#toolbar input[type="color"] {
+  width: 24px; height: 18px;
+  padding: 0; border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px; background: transparent; cursor: pointer;
+}
+#toolbar input[type="range"] { width: 48px; cursor: pointer; }
+#size { flex: 0 0 auto; white-space: nowrap; color: rgba(255, 255, 255, 0.65); font-variant-numeric: tabular-nums; }
+#toolbar button {
+  flex: 0 0 auto;
+  font: inherit;
+  white-space: nowrap;
+  color: #e5e7eb;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 5px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+#toolbar button:hover { background: rgba(255, 255, 255, 0.22); }
+#frameBtn.on { background: rgba(96, 165, 250, 0.45); border-color: rgba(96, 165, 250, 0.7); }
+#done { background: rgba(96, 165, 250, 0.4); }
+
+/* ---------- 右下角缩放手柄 ---------- */
+#resize {
+  display: block;
+  position: absolute;
+  right: 2px; bottom: 2px;
+  width: 18px; height: 18px;
+  cursor: nwse-resize;
+  -webkit-app-region: no-drag;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease);
+  background:
+    linear-gradient(135deg, transparent 45%, rgba(96, 165, 250, 0.9) 45%, rgba(96, 165, 250, 0.9) 55%, transparent 55%),
+    linear-gradient(135deg, transparent 70%, rgba(96, 165, 250, 0.6) 70%, rgba(96, 165, 250, 0.6) 80%, transparent 80%);
+}
+#root.edit #resize { opacity: 1; pointer-events: auto; }
