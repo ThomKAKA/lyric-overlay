@@ -9,7 +9,9 @@ electron-win32-x64.zip
 # 本地截图与调试产物
 .shot-profile/
 .shot-light/
+.probe*/
 shots/
+.qoder/
 
 .DS_Store
 Thumbs.db

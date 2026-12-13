@@ -4,6 +4,10 @@ import { FX_LIST, normalizeFx, type FxId } from '../shared/fx.ts';
 import { THEMES, getTheme, type Theme } from '../shared/themes.ts';
 import type { LyricDoc, LyricLine } from '../shared/models.ts';
 import { layoutFor } from '../shared/layout.ts';
+import {
+  EMPTY_QUEUE, nextRepeat, repeatLabel,
+  type RepeatState, type SpotifyUiState,
+} from '../shared/spotify.ts';
 
 interface Tick { gen: number; status: any; posMs: number; durMs: number; appVolume?: number; appMuted?: boolean; canSkipNext?: boolean; canSkipPrev?: boolean }
 interface Track { gen: number; artist: string; title: string; album: string; durMs: number }
@@ -32,6 +36,12 @@ interface OverlayApi {
   resizeBL(dx: number, dy: number): void;
   endResizeBL(): void;
   setHover(hover: boolean): void;
+  onSpotify(cb: (s: SpotifyUiState) => void): void;
+  spotifyStatus(): Promise<{ connected: boolean; clientId: string; redirectUri: string; state: SpotifyUiState | null }>;
+  spotifyConnect(clientId: string): Promise<{ ok: boolean; error?: string }>;
+  spotifyDisconnect(): void;
+  spotifyShuffle(on: boolean): Promise<{ ok: boolean; error?: string; premium?: boolean }>;
+  spotifyRepeat(state: RepeatState): Promise<{ ok: boolean; error?: string; premium?: boolean }>;
   hide(): void;
   ready(): void;
   report(msg: string): void;
@@ -76,6 +86,15 @@ const shuffleBtn = document.getElementById('shuffleBtn') as HTMLButtonElement;
 const repeatBtn = document.getElementById('repeatBtn') as HTMLButtonElement;
 const queueEl = document.getElementById('queue') as HTMLElement;
 const queueListEl = document.getElementById('queueList') as HTMLElement;
+const spotifyBtn = document.getElementById('spotifyBtn') as HTMLButtonElement;
+const spotifyModal = document.getElementById('spotifyModal') as HTMLElement;
+const spotifyClose = document.getElementById('spotifyClose') as HTMLButtonElement;
+const spotifyClientEl = document.getElementById('spotifyClientId') as HTMLInputElement;
+const spotifyRedirectEl = document.getElementById('spotifyRedirect') as HTMLElement;
+const spotifyConnectBtn = document.getElementById('spotifyConnect') as HTMLButtonElement;
+const spotifyDisconnectBtn = document.getElementById('spotifyDisconnect') as HTMLButtonElement;
+const spotifyMsgEl = document.getElementById('spotifyMsg') as HTMLElement;
+const toastEl = document.getElementById('toast') as HTMLElement;
 
 for (const t of THEMES) {
   const o = document.createElement('option');
@@ -510,6 +529,8 @@ function applyLayout() {
   root.classList.toggle('compact', l.compact);
   root.classList.toggle('wide', l.wide);
   root.classList.toggle('tall', l.tall);
+  queueEl.hidden = !l.tall;
+  if (l.tall) renderQueue();
 }
 
 function updateSize() {
@@ -528,6 +549,8 @@ function setModeClass(mode: 'locked' | 'edit') {
   if (mode === 'edit') {
     root.classList.remove('interactive', 'top-near');
     bb8El.classList.remove('hot');
+  } else {
+    spotifyModal.hidden = true;
   }
   relayout();
 }
@@ -644,7 +667,7 @@ document.addEventListener('mousemove', (e) => {
   if (root.classList.contains('edit')) return;
   const bb8Hit = inRect(bb8El, e.clientX, e.clientY, 6);
   bb8El.classList.toggle('hot', bb8Hit);
-  const topNear = e.clientY <= 18 && Math.abs(e.clientX - window.innerWidth / 2) <= 100;
+  const topNear = e.clientY <= 16 && e.clientX >= 24 && e.clientX <= window.innerWidth - 24;
   root.classList.toggle('top-near', topNear);
   if (dragging || resizing || volumeActive) return;
   const hot = bb8Hit || topNear || inRect(controlsEl, e.clientX, e.clientY) ||
@@ -684,12 +707,14 @@ let moveX = 0, moveY = 0, moveRaf = 0;
 function queueMove(dx: number, dy: number) {
   moveX += dx; moveY += dy;
   if (moveRaf) return;
-  moveRaf = requestAnimationFrame(() => {
-    moveRaf = 0;
-    const x = moveX, y = moveY;
-    moveX = 0; moveY = 0;
-    if (x || y) api.moveWindow(x, y);
-  });
+  moveRaf = requestAnimationFrame(flushMove);
+}
+
+function flushMove() {
+  if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+  const x = moveX, y = moveY;
+  moveX = 0; moveY = 0;
+  if (x || y) api.moveWindow(x, y);
 }
 
 function beginDrag(e: PointerEvent, mode: 'bb8' | 'top', el: HTMLElement) {
@@ -729,6 +754,7 @@ function endDrag(e: PointerEvent) {
   drag = null;
   dragging = false;
   if (didMove) {
+    flushMove();
     api.endMove();
     if (wasBb8) {
       suppressBb8Click = true;
@@ -770,7 +796,11 @@ resizeEl.addEventListener('pointermove', (e) => {
 const endResize = (e: PointerEvent) => {
   if (!resizing) return;
   resizing = false;
-  if (rszRaf) { cancelAnimationFrame(rszRaf); rszRaf = 0; }
+  if (rszRaf) {
+    cancelAnimationFrame(rszRaf);
+    rszRaf = 0;
+    api.resizeBL(rszX, rszY);
+  }
   api.endResizeBL();
   try { resizeEl.releasePointerCapture(e.pointerId); } catch {}
 };
@@ -811,6 +841,166 @@ function updatePrevTip() {
     : '上一首';
 }
 updatePrevTip();
+
+// ---------- 可选 Spotify：循环 / 随机 / 队列 ----------
+let spotify: SpotifyUiState = {
+  connected: false, shuffle: false, repeat: 'off', isPlaying: false,
+  track: null, queue: EMPTY_QUEUE,
+};
+let lastSpotifyError = '';
+let toastTimer = 0;
+
+function showToast(text: string) {
+  toastEl.textContent = text;
+  toastEl.hidden = false;
+  requestAnimationFrame(() => toastEl.classList.add('show'));
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastEl.classList.remove('show');
+    window.setTimeout(() => { toastEl.hidden = true; }, 220);
+  }, 3200);
+}
+
+function setSpotifyMsg(text: string, error = false) {
+  spotifyMsgEl.textContent = text;
+  spotifyMsgEl.classList.toggle('error', error);
+}
+
+function updateNextTip() {
+  const n = spotify.queue.upcoming[0];
+  nextBtn.dataset.tip = n
+    ? `下一首 · ${n.title}${n.artist ? ` — ${n.artist}` : ''}`
+    : '下一首';
+}
+
+function renderQueue() {
+  if (!root.classList.contains('tall')) return;
+  queueListEl.textContent = '';
+  if (!spotify.connected) {
+    const d = document.createElement('div');
+    d.className = 'q-empty';
+    d.textContent = '连接 Spotify 后显示播放队列';
+    queueListEl.append(d);
+    return;
+  }
+  const current = spotify.queue.current || spotify.track;
+  const rows: { title: string; artist: string; now: boolean }[] = [];
+  if (current) rows.push({ title: current.title, artist: current.artist, now: true });
+  for (const t of spotify.queue.upcoming.slice(0, 40)) {
+    rows.push({ title: t.title, artist: t.artist, now: false });
+  }
+  if (!rows.length) {
+    const d = document.createElement('div');
+    d.className = 'q-empty';
+    d.textContent = '队列为空';
+    queueListEl.append(d);
+    return;
+  }
+  for (const row of rows) {
+    const item = document.createElement('div');
+    item.className = `q-item${row.now ? ' now' : ''}`;
+    const name = document.createElement('span');
+    name.className = 'q-name';
+    name.textContent = row.title;
+    const artist = document.createElement('span');
+    artist.className = 'q-artist';
+    artist.textContent = row.artist;
+    item.append(name, artist);
+    queueListEl.append(item);
+  }
+}
+
+function applySpotifyState(s: SpotifyUiState) {
+  const wasConnected = spotify.connected;
+  spotify = {
+    ...spotify,
+    ...s,
+    queue: s.queue ?? spotify.queue ?? EMPTY_QUEUE,
+  };
+  const on = spotify.connected;
+  shuffleBtn.hidden = !on;
+  repeatBtn.hidden = !on;
+  shuffleBtn.classList.toggle('on', spotify.shuffle);
+  shuffleBtn.dataset.tip = spotify.shuffle ? '随机播放：开' : '随机播放：关';
+  repeatBtn.classList.toggle('on', spotify.repeat !== 'off');
+  repeatBtn.dataset.tip = repeatLabel(spotify.repeat);
+  spotifyBtn.classList.toggle('connected', on);
+  spotifyBtn.title = on ? 'Spotify 已连接（可选）' : '连接 Spotify（可选）';
+  updateNextTip();
+  renderQueue();
+  if (!wasConnected && on) {
+    setSpotifyMsg('已连接。循环 / 随机与队列已启用。');
+    showToast('Spotify 已连接');
+  }
+  if (wasConnected && !on) {
+    setSpotifyMsg('已断开 Spotify。');
+    showToast('Spotify 已断开');
+  }
+  if (s.error && s.error !== lastSpotifyError) {
+    lastSpotifyError = s.error;
+    showToast(s.error);
+    setSpotifyMsg(s.error, true);
+  } else if (!s.error) {
+    lastSpotifyError = '';
+  }
+}
+
+function openSpotifyModal() {
+  spotifyModal.hidden = false;
+  spotifyClientEl.focus();
+  setSpotifyMsg(spotify.connected ? '当前已连接。重新授权会覆盖旧令牌。' : '');
+}
+
+spotifyBtn.addEventListener('click', openSpotifyModal);
+spotifyClose.addEventListener('click', () => { spotifyModal.hidden = true; });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !spotifyModal.hidden) spotifyModal.hidden = true;
+});
+spotifyModal.addEventListener('pointerdown', (e) => {
+  if (e.target === spotifyModal) spotifyModal.hidden = true;
+});
+
+spotifyConnectBtn.addEventListener('click', async () => {
+  const id = spotifyClientEl.value.trim();
+  if (!id) { setSpotifyMsg('请先填写 Client ID。', true); return; }
+  spotifyConnectBtn.disabled = true;
+  setSpotifyMsg('已打开浏览器，请在页面中完成授权…');
+  try {
+    const r = await api.spotifyConnect(id);
+    if (!r.ok) setSpotifyMsg(r.error || '启动授权失败', true);
+  } catch (e) {
+    setSpotifyMsg(String((e as Error)?.message ?? e), true);
+  } finally {
+    spotifyConnectBtn.disabled = false;
+  }
+});
+spotifyClientEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') spotifyConnectBtn.click();
+});
+
+spotifyDisconnectBtn.addEventListener('click', () => {
+  api.spotifyDisconnect();
+});
+
+shuffleBtn.addEventListener('click', async () => {
+  if (!spotify.connected) return;
+  const r = await api.spotifyShuffle(!spotify.shuffle);
+  if (!r.ok) showToast(r.premium ? '循环 / 随机需要 Spotify Premium' : (r.error || '切换随机失败'));
+});
+repeatBtn.addEventListener('click', async () => {
+  if (!spotify.connected) return;
+  const next = nextRepeat(spotify.repeat);
+  const r = await api.spotifyRepeat(next);
+  if (!r.ok) showToast(r.premium ? '循环 / 随机需要 Spotify Premium' : (r.error || '切换循环失败'));
+});
+
+api.onSpotify(applySpotifyState);
+api.spotifyStatus().then((st) => {
+  spotifyRedirectEl.textContent = st.redirectUri;
+  spotifyClientEl.value = st.clientId || '';
+  if (st.state) applySpotifyState(st.state);
+  else applySpotifyState({ ...spotify, connected: st.connected });
+}).catch((e) => report(`spotify status failed ${e?.message ?? e}`));
 
 // ---------- 事件 ----------
 api.onTrack((t) => {

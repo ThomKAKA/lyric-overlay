@@ -9,6 +9,7 @@ import { normalizeTrack, clean } from './lrclib/normalize.ts';
 import { dice } from './lrclib/rank.ts';
 import { DEFAULT_THEME, getTheme } from '../shared/themes.ts';
 import { normalizeFx } from '../shared/fx.ts';
+import { SpotifyWeb } from './spotify-api.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = app.getPath('userData');
@@ -21,7 +22,7 @@ const UA = 'LyricOverlay/0.1.0 (https://github.com/ThomKAKA/lyric-overlay)';
 
 // ---------- 配置持久化 ----------
 const CONFIG = path.join(DATA, 'config.json');
-const DEFAULTS = { color: '', boxColor: '', radius: 22, textOpacity: 1, bgOpacity: 1, fontSize: 44, theme: DEFAULT_THEME, effect: 'flow', showFrame: true, mode: 'locked', x: null, y: null, w: 1100, h: 220 };
+const DEFAULTS = { color: '', boxColor: '', radius: 22, textOpacity: 1, bgOpacity: 1, fontSize: 44, theme: DEFAULT_THEME, effect: 'flow', showFrame: true, mode: 'locked', x: null, y: null, w: 1100, h: 220, spotifyClientId: '', spotifyAuth: '' };
 let cfg = { ...DEFAULTS };
 try {
   const raw = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
@@ -104,6 +105,7 @@ let demoElapsed = 0;
 let demoMark = 0;
 let currentMode = cfg.mode === 'edit' ? 'edit' : 'locked';
 const source = new SpotifyctlSource();
+let spotify = null;
 
 // 退出过程中定时器/迟到回调可能仍持有旧 win：统一判活后再触碰，避免主进程未捕获异常。
 const alive = () => !!win && !win.isDestroyed() && !win.webContents.isDestroyed();
@@ -159,7 +161,10 @@ function createWindow() {
   // 锁定态整窗点击穿透（不转发合成事件）：背后的窗口/网页照常可点。
   win.setIgnoreMouseEvents(true);
   win.loadFile(path.join(here, '..', 'renderer', 'index.html'));
-  win.once('ready-to-show', () => { if (SHOT_MODE || DEMO || spotifyRunning || currentMode === 'edit') win.showInactive(); });
+  win.once('ready-to-show', () => {
+    if (SHOT_MODE || DEMO || spotifyRunning || currentMode === 'edit') win.showInactive();
+    spotify?.setActive(win.isVisible());
+  });
   win.webContents.on('console-message', (_e, _lvl, msg) => log(`[renderer] ${msg}`));
   return win;
 }
@@ -207,12 +212,14 @@ function transport(cmd) {
 let visTimer = null;
 function showOverlay() {
   if (!alive()) return;
+  spotify?.setActive(true);
   if (visTimer) { clearTimeout(visTimer); visTimer = null; }
   if (!win.isVisible()) win.showInactive();
   setTimeout(() => send('overlay:visibility', { visible: true }), 40);
 }
 function hideOverlay() {
   if (!alive() || !win.isVisible()) return;
+  spotify?.setActive(false);
   send('overlay:visibility', { visible: false });
   if (visTimer) clearTimeout(visTimer);
   visTimer = setTimeout(() => {
@@ -398,6 +405,7 @@ ipcMain.on('overlay:ready', () => {
   if (lastTick) send('playback:tick', lastTick);
   if (lastOutcome?.kind === 'ok') send('lyric:ready', { gen: lastTrack.gen, doc: lastOutcome.doc });
   if (lastOutcome?.kind === 'missing') send('lyric:missing', { gen: lastTrack.gen, reason: lastOutcome.reason });
+  if (spotify?.connected) send('spotify:state', spotify.status);
   log(`[bootstrap] track=${!!lastTrack} tick=${!!lastTick} outcome=${lastOutcome?.kind ?? 'none'}`);
 });
 ipcMain.handle('overlay:get-settings', () => ({
@@ -411,6 +419,8 @@ ipcMain.handle('overlay:get-settings', () => ({
   effect: cfg.effect,
   showFrame: cfg.showFrame,
   mode: currentMode,
+  spotifyClientId: cfg.spotifyClientId || '',
+  spotifyConnected: !!spotify?.connected,
 }));
 ipcMain.on('overlay:set-settings', (_e, patch) => {
   if (!patch || typeof patch !== 'object') return;
@@ -442,6 +452,48 @@ ipcMain.on('overlay:resize', (_e, size) => {
 });
 ipcMain.handle('overlay:cover', (_e, q) => fetchCover(q));
 ipcMain.on('overlay:play-pause', () => playPause());
+
+// ---------- 可选 Spotify Web API ----------
+const SPOTIFY_REDIRECT = 'http://127.0.0.1:8737/callback';
+ipcMain.handle('spotify:get-status', () => ({
+  connected: !!spotify?.connected,
+  clientId: cfg.spotifyClientId || '',
+  redirectUri: SPOTIFY_REDIRECT,
+  state: spotify?.status ?? null,
+}));
+ipcMain.handle('spotify:connect', async (_e, clientId) => {
+  const id = typeof clientId === 'string' ? clientId.trim() : '';
+  if (!id) return { ok: false, error: '请先填写 Client ID' };
+  if (!spotify) return { ok: false, error: 'Spotify 模块尚未就绪' };
+  saveConfig({ spotifyClientId: id });
+  try {
+    await spotify.beginAuth(id);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
+});
+ipcMain.on('spotify:disconnect', () => {
+  spotify?.disconnect();
+  saveConfig({ spotifyAuth: '' });
+});
+ipcMain.handle('spotify:shuffle', async (_e, on) => {
+  try {
+    await spotify?.setShuffle(on === true);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e?.message ?? e), premium: e?.code === 'premium' };
+  }
+});
+ipcMain.handle('spotify:repeat', async (_e, state) => {
+  try {
+    await spotify?.setRepeat(state);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e?.message ?? e), premium: e?.code === 'premium' };
+  }
+});
+ipcMain.on('spotify:active', (_e, on) => spotify?.setActive(on === true));
 ipcMain.on('overlay:transport', (_e, cmd) => {
   if (cmd === 'next' || cmd === 'previous') transport(cmd);
 });
@@ -498,6 +550,15 @@ ipcMain.on('overlay:quit', () => app.quit());
 
 app.whenReady().then(async () => {
   log(`[main] ready offset=${OFFSET_MS} shot=${SHOT_MODE}`);
+  spotify = new SpotifyWeb({
+    redirectUri: SPOTIFY_REDIRECT,
+    getClientId: () => cfg.spotifyClientId || '',
+    getAuthBlob: () => cfg.spotifyAuth || '',
+    saveAuthBlob: (blob) => saveConfig({ spotifyAuth: blob }),
+    onState: (s) => send('spotify:state', s),
+    log,
+  });
+  spotify.init();
   createWindow();
   applyMode(process.argv.includes('--edit') ? 'edit' : currentMode, false);
   createTray();
@@ -543,6 +604,7 @@ app.on('will-quit', () => {
   if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
   try { persistBounds(); } catch {}
   globalShortcut.unregisterAll();
+  try { spotify?.stop(); } catch {}
   source.stop();
 });
 app.on('window-all-closed', () => app.quit());

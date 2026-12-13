@@ -120,12 +120,34 @@
         <label class="tb">字号<input id="fontSize" type="range" min="24" max="72" step="1" value="44" /></label>
         <span id="size"></span>
       </div>
+      <button id="spotifyBtn" title="连接 Spotify（可选）">Spotify</button>
       <button id="frameBtn" class="on" title="显示/隐藏编辑边框">框边</button>
       <button id="done">完成</button>
       <button id="hide">隐藏</button>
     </div>
 
+    <div id="spotifyModal" hidden>
+      <div class="sm-panel">
+        <div class="sm-head">
+          <h3>连接 Spotify</h3>
+          <button id="spotifyClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <p class="sm-note">用于循环 / 随机、播放队列与下一首歌名。控制播放需要 Spotify Premium。</p>
+        <label class="sm-field">
+          <span>Client ID</span>
+          <input id="spotifyClientId" type="text" autocomplete="off" spellcheck="false" placeholder="从 Spotify Developer Dashboard 复制" />
+        </label>
+        <p class="sm-hint">把下面的地址加入 App 的 Redirect URIs：<code id="spotifyRedirect">http://127.0.0.1:8737/callback</code></p>
+        <div class="sm-actions">
+          <button id="spotifyConnect" type="button">保存并授权</button>
+          <button id="spotifyDisconnect" type="button">断开</button>
+        </div>
+        <p id="spotifyMsg" class="sm-msg"></p>
+      </div>
+    </div>
+
     <div id="resize" data-hot title="拖动调整位置与大小"></div>
+    <div id="toast" hidden></div>
   </div>
   <script type="module" src="../../dist/renderer.js"></script>
 </body>
