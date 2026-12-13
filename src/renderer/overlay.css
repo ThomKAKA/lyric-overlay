@@ -770,3 +770,20 @@ body {
 }
 #root.interactive #resize,
 #root.edit #resize { opacity: 1; pointer-events: auto; }
+
+/* ---------- 最小态：只剩 BB-8 ---------- */
+#root.mini #card { width: auto; padding: 0; }
+#root.mini #card::before,
+#root.mini #card::after,
+#root.mini #fx,
+#root.mini #textcol,
+#root.mini #controls,
+#root.mini #queue,
+#root.mini #bar,
+#root.mini #dragTop,
+#root.mini #toast { display: none; }
+#root.mini #stage { padding: 0; }
+#root.mini #body { width: auto; gap: 0; justify-content: center; }
+#root.mini #bbcol { flex: 0 0 auto; }
+#root.mini #bb8 { width: 44px; height: 48px; opacity: 0.94; }
+#root.mini #resize { left: 1px; bottom: 1px; width: 14px; height: 14px; }

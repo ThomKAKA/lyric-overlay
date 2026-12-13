@@ -47,9 +47,9 @@ function saveConfig(patch = {}) {
   cfg = { ...cfg, ...patch };
   try { fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2)); } catch (e) { log(`[config] save failed ${e?.message ?? e}`); }
 }
-// 把 bounds 夹进当前显示器工作区，尺寸下限 260×68，避免存坏值后窗口消失。
-const MIN_W = 260;
-const MIN_H = 68;
+// 把 bounds 夹进当前显示器工作区，尺寸下限 72×72：最小态只保留 BB-8。
+const MIN_W = 72;
+const MIN_H = 72;
 function clampBounds(b) {
   const wantW = clampNum(Math.round(b.w ?? DEFAULTS.w), MIN_W, 12000);
   const wantH = clampNum(Math.round(b.h ?? DEFAULTS.h), MIN_H, 12000);

@@ -526,12 +526,29 @@ function relayout() {
 
 function applyLayout() {
   const l = layoutFor(window.innerWidth, window.innerHeight);
+  const mini = l.mini && !root.classList.contains('edit');
+  root.classList.toggle('mini', mini);
   root.classList.toggle('compact', l.compact);
   root.classList.toggle('wide', l.wide);
   root.classList.toggle('tall', l.tall);
   queueEl.hidden = !l.tall;
+  if (mini) root.classList.remove('top-near');
+  bb8El.title = mini
+    ? '播放 / 暂停；拖动 BB-8 移动，拖左下角放大'
+    : '播放 / 暂停（Ctrl+Alt+空格）';
+  fx.setActive(!overlayHidden && !mini);
   if (l.tall) renderQueue();
 }
+
+// 自定义缩放不会触发样式重算：跟随窗口 resize 节流重排，确保 compact / mini 及时切换。
+let layoutRaf = 0;
+window.addEventListener('resize', () => {
+  if (layoutRaf) return;
+  layoutRaf = requestAnimationFrame(() => {
+    layoutRaf = 0;
+    relayout();
+  });
+});
 
 function updateSize() {
   sizeEl.textContent = `${window.innerWidth}×${window.innerHeight}px`;
@@ -544,11 +561,14 @@ function applyFrame() {
 }
 
 function setModeClass(mode: 'locked' | 'edit') {
+  const wasMini = root.classList.contains('mini');
   root.classList.toggle('edit', mode === 'edit');
   root.classList.toggle('locked', mode !== 'edit');
   if (mode === 'edit') {
     root.classList.remove('interactive', 'top-near');
     bb8El.classList.remove('hot');
+    // 最小态没有工具栏空间，进入编辑时先恢复到可操作的常规尺寸。
+    if (wasMini) api.resizeTo(620, 150);
   } else {
     spotifyModal.hidden = true;
   }
@@ -665,14 +685,16 @@ let volumeActive = false;
 
 document.addEventListener('mousemove', (e) => {
   if (root.classList.contains('edit')) return;
+  const mini = root.classList.contains('mini');
   const bb8Hit = inRect(bb8El, e.clientX, e.clientY, 6);
   bb8El.classList.toggle('hot', bb8Hit);
-  const topNear = e.clientY <= 16 && e.clientX >= 24 && e.clientX <= window.innerWidth - 24;
+  const topNear = !mini && e.clientY <= 16 && e.clientX >= 24 && e.clientX <= window.innerWidth - 24;
   root.classList.toggle('top-near', topNear);
   if (dragging || resizing || volumeActive) return;
-  const hot = bb8Hit || topNear || inRect(controlsEl, e.clientX, e.clientY) ||
+  const hot = bb8Hit || topNear ||
+    (!mini && inRect(controlsEl, e.clientX, e.clientY)) ||
     inRect(resizeEl, e.clientX, e.clientY, 8) ||
-    (!queueEl.hidden && inRect(queueEl, e.clientX, e.clientY));
+    (!mini && !queueEl.hidden && inRect(queueEl, e.clientX, e.clientY));
   setInteractive(hot);
 });
 document.addEventListener('mouseleave', () => {

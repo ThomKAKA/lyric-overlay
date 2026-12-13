@@ -24,3 +24,16 @@ test('刚好到宽窗阈值时展开', () => {
   assert.equal(layoutFor(820, 220).wide, true);
   assert.equal(layoutFor(819, 220).wide, false);
 });
+
+test('极小窗收成只剩 BB-8 的单体态', () => {
+  const l = layoutFor(160, 100);
+  assert.equal(l.mini, true);
+  assert.equal(l.compact, false);
+  assert.equal(l.tall, false);
+  assert.equal(layoutFor(220, 120).mini, true);
+});
+
+test('普通窄窗不会误触发最小态', () => {
+  assert.equal(layoutFor(260, 68).mini, false);
+  assert.equal(layoutFor(300, 140).mini, false);
+});
