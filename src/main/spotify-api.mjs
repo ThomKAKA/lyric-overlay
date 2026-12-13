@@ -304,6 +304,18 @@ export class SpotifyWeb {
     setTimeout(() => this.refreshNow(), 350);
   }
 
+  async play(uri) {
+    if (!this.connected) throw new Error('未连接 Spotify');
+    const id = String(uri || '').trim();
+    if (!id) throw new Error('该曲目没有可播放的地址');
+    await this.req('/me/player/play', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uris: [id] }),
+    });
+    setTimeout(() => this.refreshNow(), 350);
+  }
+
   emit(patch) {
     this.last = { ...this.last, ...patch, connected: this.connected };
     try { this.onState(this.last); } catch {}

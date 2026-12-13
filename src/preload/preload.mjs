@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('overlay', {
   spotifyDisconnect: () => ipcRenderer.send('spotify:disconnect'),
   spotifyShuffle: (on) => ipcRenderer.invoke('spotify:shuffle', on),
   spotifyRepeat: (state) => ipcRenderer.invoke('spotify:repeat', state),
+  spotifyPlay: (uri) => ipcRenderer.invoke('spotify:play', uri),
   spotifyActive: (on) => ipcRenderer.send('spotify:active', on),
   getSettings: () => ipcRenderer.invoke('overlay:get-settings'),
   setSettings: (patch) => ipcRenderer.send('overlay:set-settings', patch),

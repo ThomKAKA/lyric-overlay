@@ -519,11 +519,33 @@ body {
   display: flex;
   align-items: baseline;
   gap: 7px;
+  width: 100%;
   padding: 2px 4px;
+  border: 0;
   border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-size: max(12px, calc(var(--font-size, 44px) * 0.34));
   line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease;
 }
+.q-item::after {
+  content: '▶';
+  margin-left: auto;
+  padding-left: 6px;
+  font-size: 9px;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.q-item:hover { background: color-mix(in srgb, var(--text-base, #ffffff) 12%, transparent); }
+.q-item:hover::after { opacity: 0.7; }
+.q-item:active { background: color-mix(in srgb, var(--text-base, #ffffff) 18%, transparent); }
+.q-item:focus-visible { outline: 1px solid var(--accent, #ffffff); outline-offset: -1px; }
+.q-item:disabled { cursor: default; opacity: 0.55; }
+.q-item:disabled:hover { background: transparent; }
 .q-item .q-name {
   min-width: 0;
   overflow: hidden;

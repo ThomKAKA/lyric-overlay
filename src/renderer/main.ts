@@ -42,6 +42,7 @@ interface OverlayApi {
   spotifyDisconnect(): void;
   spotifyShuffle(on: boolean): Promise<{ ok: boolean; error?: string; premium?: boolean }>;
   spotifyRepeat(state: RepeatState): Promise<{ ok: boolean; error?: string; premium?: boolean }>;
+  spotifyPlay(uri: string): Promise<{ ok: boolean; error?: string; premium?: boolean }>;
   hide(): void;
   ready(): void;
   report(msg: string): void;
@@ -487,13 +488,15 @@ function fitFont() {
   let availH = window.innerHeight - (edit ? 34 : 0) - controlsH - 4;
   // 纵向模式下方要给队列留空间，歌词区不再吃掉整窗高度。
   if (root.classList.contains('tall')) availH = Math.min(availH, window.innerHeight * 0.4);
-  let f = Math.min(base, Math.max(11, availH / 2.85));
+  // 字号以用户设置为基准：长句按宽度收缩，宽窗允许适度放大铺满，再由高度封顶。
+  const maxGrow = Math.max(base, Math.min(96, base * 1.6));
+  let f = Math.max(11, availH / 2.3);
   if (naturalW > 0) {
     // 以歌词列实际宽度为准：左侧 BB-8 列已被布局排除，长句不会压到图标。
     const availW = Math.max(0, (textcolEl.clientWidth || window.innerWidth - 52) - 2);
     if (availW > 24) f = Math.min(f, base * (availW / naturalW));
   }
-  f = Math.max(11, Math.min(base, f));
+  f = Math.max(11, Math.min(maxGrow, f));
   r.setProperty('--font-size', `${f.toFixed(1)}px`);
   const padY = Math.min(16, Math.max(6, f * 0.36));
   const padX = Math.min(30, Math.max(14, f * 0.68));
@@ -895,6 +898,12 @@ function updateNextTip() {
     : '下一首';
 }
 
+async function playQueueItem(title: string, uri: string) {
+  const r = await api.spotifyPlay(uri);
+  if (r.ok) showToast(`正在播放 · ${title}`);
+  else showToast(r.premium ? '切歌需要 Spotify Premium' : (r.error || '切歌失败'));
+}
+
 function renderQueue() {
   if (!root.classList.contains('tall')) return;
   queueListEl.textContent = '';
@@ -906,10 +915,10 @@ function renderQueue() {
     return;
   }
   const current = spotify.queue.current || spotify.track;
-  const rows: { title: string; artist: string; now: boolean }[] = [];
-  if (current) rows.push({ title: current.title, artist: current.artist, now: true });
+  const rows: { title: string; artist: string; uri: string; now: boolean }[] = [];
+  if (current) rows.push({ title: current.title, artist: current.artist, uri: current.uri, now: true });
   for (const t of spotify.queue.upcoming.slice(0, 40)) {
-    rows.push({ title: t.title, artist: t.artist, now: false });
+    rows.push({ title: t.title, artist: t.artist, uri: t.uri, now: false });
   }
   if (!rows.length) {
     const d = document.createElement('div');
@@ -919,8 +928,12 @@ function renderQueue() {
     return;
   }
   for (const row of rows) {
-    const item = document.createElement('div');
+    const item = document.createElement('button');
+    item.type = 'button';
     item.className = `q-item${row.now ? ' now' : ''}`;
+    item.title = row.now ? '正在播放（点击从头播放）' : `点击播放 · ${row.title}`;
+    if (!row.uri) item.disabled = true;
+    else item.addEventListener('click', () => { void playQueueItem(row.title, row.uri); });
     const name = document.createElement('span');
     name.className = 'q-name';
     name.textContent = row.title;

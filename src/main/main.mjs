@@ -48,15 +48,18 @@ function saveConfig(patch = {}) {
   try { fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2)); } catch (e) { log(`[config] save failed ${e?.message ?? e}`); }
 }
 // 把 bounds 夹进当前显示器工作区，尺寸下限 72×72：最小态只保留 BB-8。
+// 纵向长窗需要额外宽度，否则队列会被压成竖排。
 const MIN_W = 72;
 const MIN_H = 72;
+const TALL_MIN_W = 300;
+const minWidthFor = (h) => (h >= 340 ? TALL_MIN_W : MIN_W);
 function clampBounds(b) {
-  const wantW = clampNum(Math.round(b.w ?? DEFAULTS.w), MIN_W, 12000);
   const wantH = clampNum(Math.round(b.h ?? DEFAULTS.h), MIN_H, 12000);
+  const wantW = clampNum(Math.round(b.w ?? DEFAULTS.w), minWidthFor(wantH), 12000);
   const probe = { x: Number.isFinite(b.x) ? b.x : 0, y: Number.isFinite(b.y) ? b.y : 0, width: wantW, height: wantH };
   const wa = screen.getDisplayMatching(probe).workArea;
-  const w = clampNum(wantW, MIN_W, wa.width);
   const h = clampNum(wantH, MIN_H, wa.height);
+  const w = clampNum(wantW, minWidthFor(h), wa.width);
   let x = Number.isFinite(b.x) ? Math.round(b.x) : Math.round(wa.x + (wa.width - w) / 2);
   let y = Number.isFinite(b.y) ? Math.round(b.y) : Math.round(wa.y + wa.height - h - 60);
   x = clampNum(x, wa.x, wa.x + wa.width - w);
@@ -447,10 +450,10 @@ ipcMain.on('overlay:set-mode', (_e, mode) => {
 ipcMain.on('overlay:resize', (_e, size) => {
   if (!alive() || !size) return;
   const b = win.getBounds();
-  const w = clampNum(Math.round(Number(size.w) || b.width), MIN_W, 12000);
   const h = clampNum(Math.round(Number(size.h) || b.height), MIN_H, 12000);
+  const w = clampNum(Math.round(Number(size.w) || b.width), minWidthFor(h), 12000);
   const wa = screen.getDisplayMatching({ x: b.x, y: b.y, width: w, height: h }).workArea;
-  win.setSize(clampNum(w, MIN_W, wa.width), clampNum(h, MIN_H, wa.height));
+  win.setSize(clampNum(w, minWidthFor(h), wa.width), clampNum(h, MIN_H, wa.height));
 });
 ipcMain.handle('overlay:cover', (_e, q) => fetchCover(q));
 ipcMain.on('overlay:play-pause', () => playPause());
@@ -495,6 +498,15 @@ ipcMain.handle('spotify:repeat', async (_e, state) => {
     return { ok: false, error: String(e?.message ?? e), premium: e?.code === 'premium' };
   }
 });
+ipcMain.handle('spotify:play', async (_e, uri) => {
+  if (!spotify) return { ok: false, error: 'Spotify 模块尚未就绪' };
+  try {
+    await spotify.play(uri);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e?.message ?? e), premium: e?.code === 'premium' };
+  }
+});
 ipcMain.on('spotify:active', (_e, on) => spotify?.setActive(on === true));
 ipcMain.on('overlay:transport', (_e, cmd) => {
   if (cmd === 'next' || cmd === 'previous') transport(cmd);
@@ -531,8 +543,8 @@ ipcMain.on('overlay:resize-bl', (_e, d) => {
   const dx = clampNum(Math.round(Number(d.dx) || 0), -6000, 6000);
   const dy = clampNum(Math.round(Number(d.dy) || 0), -6000, 6000);
   const wa = screen.getDisplayMatching(blStart).workArea;
-  const w = clampNum(blStart.width - dx, MIN_W, wa.width);
   const h = clampNum(blStart.height + dy, MIN_H, wa.height);
+  const w = clampNum(blStart.width - dx, minWidthFor(h), wa.width);
   const x = clampNum(blStart.x + (blStart.width - w), wa.x, wa.x + wa.width - w);
   const y = clampNum(blStart.y, wa.y, wa.y + wa.height - h);
   win.setBounds({ x, y, width: w, height: h });
