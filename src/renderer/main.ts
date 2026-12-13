@@ -56,6 +56,7 @@ const api = window.overlay;
 const root = document.getElementById('root')!;
 const card = document.getElementById('card')!;
 const stageEl = document.getElementById('stage')!;
+const bodyEl = document.getElementById('body')!;
 const lineEl = document.getElementById('line')!;
 const dim = document.getElementById('dim')!;
 const fill = document.getElementById('fill')!;
@@ -531,28 +532,46 @@ function fitFont() {
   }
   const edit = root.classList.contains('edit');
   const controlsH = (controlsEl?.offsetHeight || 28) + 2;
-  let availH = window.innerHeight - (edit ? 34 : 0) - controlsH - 4;
+  // 预留上下留白与下一句高度，避免歌词贴边或压到控制条。
+  let availH = window.innerHeight - (edit ? 34 : 0) - controlsH - 10;
   // 队列展开多少，歌词区就让出多少，避免在阈值处字号突然收缩。
   if (tallMix > 0) {
     const cap = window.innerHeight * 0.4;
     availH -= tallMix * Math.max(0, availH - cap);
   }
   // 字号以用户设置为基准：长句按宽度收缩，宽窗允许适度放大铺满，再由高度封顶。
-  const maxGrow = Math.max(base, Math.min(96, base * 1.6));
-  let f = Math.max(11, availH / 2.3);
+  const maxGrow = Math.max(base, Math.min(80, base * 1.35));
+  let f = Math.max(11, availH / 2.9);
   if (naturalW > 0) {
-    // 以歌词列实际宽度为准：左侧 BB-8 列已被布局排除，长句不会压到图标。
-    const availW = Math.max(0, (textcolEl.clientWidth || window.innerWidth - 52) - 2);
-    if (availW > 24) f = Math.min(f, base * (availW / naturalW));
+    // 以歌词列实际宽度为准，并留出约 14% 的左右呼吸空间。
+    const availW = Math.max(0, (textcolEl.clientWidth || window.innerWidth - 52) - 6);
+    if (availW > 24) f = Math.min(f, base * (availW * 0.86 / naturalW));
   }
   f = Math.max(11, Math.min(maxGrow, f));
   r.setProperty('--font-size', `${f.toFixed(1)}px`);
-  const padY = Math.min(16, Math.max(6, f * 0.36));
+  const padY = Math.min(18, Math.max(8, f * 0.34));
   const padX = Math.min(30, Math.max(14, f * 0.68));
-  const gap = Math.min(8, Math.max(3, f * 0.18));
+  const gap = Math.min(9, Math.max(4, f * 0.2));
   r.setProperty('--card-pad-y', `${padY}px`);
   r.setProperty('--card-pad-x', `${padX}px`);
   r.setProperty('--card-gap', `${gap}px`);
+  fitCard();
+}
+
+// 卡片高度贴合内容；队列展开时再用 tallMix 平滑过渡到整窗，避免空荡或断点跳高。
+function fitCard() {
+  if (root.classList.contains('mini')) {
+    card.style.height = '';
+    return;
+  }
+  const stageH = window.innerHeight - (root.classList.contains('edit') ? 34 : 0);
+  const cs = getComputedStyle(card);
+  const padT = parseFloat(cs.paddingTop) || 0;
+  const padB = parseFloat(cs.paddingBottom) || 0;
+  const marginTop = parseFloat(getComputedStyle(controlsEl).marginTop) || 0;
+  const natural = bodyEl.offsetHeight + controlsEl.offsetHeight + marginTop + padT + padB;
+  const target = natural + (stageH - natural) * tallMix;
+  card.style.height = `${Math.max(1, Math.min(stageH, target)).toFixed(1)}px`;
 }
 
 function applyVars(textOpacity: number, bgOpacity: number, radius: number, _fontSize: number) {
