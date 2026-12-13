@@ -48,11 +48,11 @@ function saveConfig(patch = {}) {
   try { fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2)); } catch (e) { log(`[config] save failed ${e?.message ?? e}`); }
 }
 // 把 bounds 夹进当前显示器工作区，尺寸下限 72×72：最小态只保留 BB-8。
-// 纵向长窗需要额外宽度，否则队列会被压成竖排。
+// 除 BB-8 单体态外，窗口至少保留 300px 宽度，避免歌词与队列被压成竖排。
 const MIN_W = 72;
 const MIN_H = 72;
-const TALL_MIN_W = 300;
-const minWidthFor = (h) => (h >= 340 ? TALL_MIN_W : MIN_W);
+const CONTENT_MIN_W = 300;
+const minWidthFor = (h) => (h > 120 ? CONTENT_MIN_W : MIN_W);
 function clampBounds(b) {
   const wantH = clampNum(Math.round(b.h ?? DEFAULTS.h), MIN_H, 12000);
   const wantW = clampNum(Math.round(b.w ?? DEFAULTS.w), minWidthFor(wantH), 12000);

@@ -482,7 +482,11 @@ function fitFont() {
   const base = Number(fontSizeEl.value) || 44;
   const r = document.documentElement.style;
   r.setProperty('--font-size', `${base}px`);
-  const naturalW = dim.scrollWidth || 0;
+  // scrollWidth 在省略号裁切时可能只返回可视宽度，改用实际词块右边界量出完整自然宽度。
+  let naturalW = dim.scrollWidth || 0;
+  for (const s of Array.from(dim.children) as HTMLElement[]) {
+    naturalW = Math.max(naturalW, s.offsetLeft + s.offsetWidth);
+  }
   const edit = root.classList.contains('edit');
   const controlsH = (controlsEl?.offsetHeight || 28) + 2;
   let availH = window.innerHeight - (edit ? 34 : 0) - controlsH - 4;

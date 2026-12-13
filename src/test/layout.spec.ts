@@ -37,3 +37,10 @@ test('普通窄窗不会误触发最小态', () => {
   assert.equal(layoutFor(260, 68).mini, false);
   assert.equal(layoutFor(300, 140).mini, false);
 });
+
+test('宽而高的横窗保持宽窗布局，不切队列', () => {
+  const l = layoutFor(1100, 600);
+  assert.equal(l.tall, false);
+  assert.equal(l.wide, true);
+  assert.equal(layoutFor(520, 420).tall, true);
+});
