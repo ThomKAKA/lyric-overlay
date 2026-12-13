@@ -90,18 +90,14 @@
             </button>
             <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="音乐音量" />
           </div>
-          <button id="modeBtn" class="ctrl tip needs-spotify" type="button" data-tip="随机 + 列表循环：关" aria-label="随机与列表循环" hidden>
-            <svg viewBox="0 0 34 18" aria-hidden="true">
-              <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M1.5 4.5h2.6l7.6 9h2.2M1.5 13.5h2.6l7.6-9h2.2" />
-                <path d="M12.6 2.9 15.2 5.5l-2.6 2.6M12.6 11.5l2.6 2.6-2.6 2.6" />
-              </g>
-              <g transform="translate(16.5 0)" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2.5 4.5h10l-2.2-2.2M15.5 13.5h-10l2.2 2.2" />
-                <path d="M15.8 2.5v4.2h-4.2M2.2 15.5v-4.2h4.2" />
-              </g>
-            </svg>
-          </button>
+          <div id="modeCtrl" hidden>
+            <button id="shuffleBtn" class="ctrl mode-half tip" type="button" data-tip="随机播放：关" aria-label="随机播放">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.2l9.6 10H20M4 17h3.2l9.6-10H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.2 4.4 20 7.2l-2.8 2.8M17.2 14.4 20 17.2l-2.8 2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button id="repeatBtn" class="ctrl mode-half tip" type="button" data-tip="循环模式：关闭" aria-label="循环模式">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 8.5h10.2l-2.4-2.4M17.5 15.5H7.3l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.5 6.1v4.1h-4.1M5.5 17.9v-4.1h4.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
           <button id="nextBtn" class="ctrl tip" type="button" data-tip="下一首" aria-label="下一首">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16.6" y="5" width="2.4" height="14" rx="1.2"/><path d="M5 6.4v11.2a.8.8 0 0 0 1.2.7l9-5.6a.8.8 0 0 0 0-1.4l-9-5.6A.8.8 0 0 0 5 6.4z"/></svg>
           </button>
