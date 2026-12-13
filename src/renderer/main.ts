@@ -101,11 +101,24 @@ const spotifyDisconnectBtn = document.getElementById('spotifyDisconnect') as HTM
 const spotifyMsgEl = document.getElementById('spotifyMsg') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
 
-for (const t of THEMES) {
-  const o = document.createElement('option');
-  o.value = t.id;
-  o.textContent = t.name;
-  themeEl.appendChild(o);
+const THEME_GROUPS: { key: 'planet' | 'smart' | 'classic' | 'art'; label: string }[] = [
+  { key: 'planet', label: '太阳系行星' },
+  { key: 'smart', label: '智能' },
+  { key: 'classic', label: '经典' },
+  { key: 'art', label: '油画' },
+];
+for (const g of THEME_GROUPS) {
+  const items = THEMES.filter((t) => (t.group ?? 'art') === g.key);
+  if (!items.length) continue;
+  const og = document.createElement('optgroup');
+  og.label = g.label;
+  for (const t of items) {
+    const o = document.createElement('option');
+    o.value = t.id;
+    o.textContent = t.name;
+    og.appendChild(o);
+  }
+  themeEl.appendChild(og);
 }
 for (const f of FX_LIST) {
   const o = document.createElement('option');
