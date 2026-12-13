@@ -1,6 +1,6 @@
 import { PlaybackClock } from './clock.ts';
 import { FxCanvas } from './fx.ts';
-import { FX_LIST, normalizeFx, type FxId } from '../shared/fx.ts';
+import { normalizeFxFor, fxGroupsFor, isFxAllowed, FX_FALLBACK, type FxId, type FxDef } from '../shared/fx.ts';
 import { THEMES, getTheme, type Theme } from '../shared/themes.ts';
 import type { LyricDoc, LyricLine } from '../shared/models.ts';
 import { layoutFor } from '../shared/layout.ts';
@@ -120,11 +120,25 @@ for (const g of THEME_GROUPS) {
   }
   themeEl.appendChild(og);
 }
-for (const f of FX_LIST) {
-  const o = document.createElement('option');
-  o.value = f.id;
-  o.textContent = f.name;
-  effectEl.appendChild(o);
+// 动效列表随主题重建：通用动效常驻，专属动效只在所属主题下出现。
+function rebuildEffectOptions(themeId: string, selected: FxId) {
+  const { generic, exclusive } = fxGroupsFor(themeId);
+  effectEl.replaceChildren();
+  const add = (list: FxDef[], label: string, suffix: string) => {
+    if (!list.length) return;
+    const og = document.createElement('optgroup');
+    og.label = label;
+    for (const f of list) {
+      const o = document.createElement('option');
+      o.value = f.id;
+      o.textContent = f.name + suffix;
+      og.appendChild(o);
+    }
+    effectEl.appendChild(og);
+  };
+  add(generic, '通用动效', '');
+  add(exclusive, '专属动效', '（专属）');
+  effectEl.value = selected;
 }
 
 const fx = new FxCanvas(fxCanvas);
@@ -629,13 +643,23 @@ themeEl.addEventListener('change', () => {
   boxOverride = '';
   autoTheme = null;
   refreshTheme();
-  saveSoon({ theme: id, color: '', boxColor: '' });
+  // 保持当前动效；只有它在新主题下（专属动效跨主题）非法时才回退。
+  const nextFx = isFxAllowed(currentFx, id) ? currentFx : normalizeFxFor(currentFx, id);
+  rebuildEffectOptions(id, nextFx);
+  if (nextFx !== currentFx) {
+    setEffectSmooth(nextFx);
+    saveSoon({ theme: id, effect: nextFx, color: '', boxColor: '' });
+  } else {
+    saveSoon({ theme: id, color: '', boxColor: '' });
+  }
   if (id === 'auto') updateAutoTheme();
 });
 
 // 动效切换时先淡出画布，再换效果淡入，避免生硬跳变。
 let fxSwitch: number | null = null;
+let currentFx: FxId = FX_FALLBACK;
 function setEffectSmooth(id: FxId) {
+  currentFx = id;
   if (fxSwitch !== null) { clearTimeout(fxSwitch); fxSwitch = null; }
   fxCanvas.classList.add('fading');
   fxSwitch = window.setTimeout(() => {
@@ -646,7 +670,8 @@ function setEffectSmooth(id: FxId) {
 }
 
 effectEl.addEventListener('change', () => {
-  const id = normalizeFx(effectEl.value);
+  const id = normalizeFxFor(effectEl.value, themeEl.value);
+  if (id !== effectEl.value) rebuildEffectOptions(themeEl.value, id);
   setEffectSmooth(id);
   saveSoon({ effect: id });
 });
@@ -1222,15 +1247,18 @@ api.onVisibility((d) => {
 });
 
 api.getSettings().then((s) => {
-  themeEl.value = getTheme(s.theme).id;
+  const themeId = getTheme(s.theme).id;
+  themeEl.value = themeId;
   accentOverride = s.color || '';
   boxOverride = s.boxColor || '';
   textOpacityEl.value = String(s.textOpacity);
   bgOpacityEl.value = String(s.bgOpacity);
   radiusEl.value = String(s.radius);
   fontSizeEl.value = String(s.fontSize);
-  effectEl.value = normalizeFx(s.effect);
-  fx.setEffect(effectEl.value as FxId);
+  const fxId = normalizeFxFor(s.effect, themeId);
+  rebuildEffectOptions(themeId, fxId);
+  currentFx = fxId;
+  fx.setEffect(fxId);
   showFrame = s.showFrame !== false;
   applyFrame();
   refreshTheme();

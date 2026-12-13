@@ -8,7 +8,7 @@ import { resolveLyrics } from './lrclib/client.ts';
 import { normalizeTrack, clean } from './lrclib/normalize.ts';
 import { dice } from './lrclib/rank.ts';
 import { DEFAULT_THEME, getTheme } from '../shared/themes.ts';
-import { normalizeFx } from '../shared/fx.ts';
+import { normalizeFxFor } from '../shared/fx.ts';
 import { SpotifyWeb } from './spotify-api.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -41,6 +41,9 @@ try {
     delete cfg.flow;
   }
 } catch {}
+// 动效与主题联动：专属动效只在所属主题下有效（旧配置全是通用动效，不受影响）。
+cfg.theme = getTheme(cfg.theme).id;
+cfg.effect = normalizeFxFor(cfg.effect, cfg.theme);
 
 const clampNum = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 function saveConfig(patch = {}) {
@@ -413,28 +416,35 @@ ipcMain.on('overlay:ready', () => {
   if (spotify?.connected) send('spotify:state', spotify.status);
   log(`[bootstrap] track=${!!lastTrack} tick=${!!lastTick} outcome=${lastOutcome?.kind ?? 'none'}`);
 });
-ipcMain.handle('overlay:get-settings', () => ({
-  color: cfg.color,
-  boxColor: cfg.boxColor,
-  radius: cfg.radius,
-  textOpacity: cfg.textOpacity,
-  bgOpacity: cfg.bgOpacity,
-  fontSize: cfg.fontSize,
-  theme: cfg.theme,
-  effect: cfg.effect,
-  showFrame: cfg.showFrame,
-  mode: currentMode,
-  spotifyClientId: cfg.spotifyClientId || '',
-  spotifyConnected: !!spotify?.connected,
-}));
+ipcMain.handle('overlay:get-settings', () => {
+  const theme = getTheme(cfg.theme).id;
+  return {
+    color: cfg.color,
+    boxColor: cfg.boxColor,
+    radius: cfg.radius,
+    textOpacity: cfg.textOpacity,
+    bgOpacity: cfg.bgOpacity,
+    fontSize: cfg.fontSize,
+    theme,
+    effect: normalizeFxFor(cfg.effect, theme),
+    showFrame: cfg.showFrame,
+    mode: currentMode,
+    spotifyClientId: cfg.spotifyClientId || '',
+    spotifyConnected: !!spotify?.connected,
+  };
+});
 ipcMain.on('overlay:set-settings', (_e, patch) => {
   if (!patch || typeof patch !== 'object') return;
   const next = {};
+  const themeId = typeof patch.theme === 'string' ? getTheme(patch.theme).id : getTheme(cfg.theme).id;
   if (typeof patch.color === 'string') next.color = patch.color;
   if (typeof patch.boxColor === 'string') next.boxColor = patch.boxColor;
-  if (typeof patch.theme === 'string') next.theme = getTheme(patch.theme).id;
-  if (typeof patch.effect === 'string') next.effect = normalizeFx(patch.effect);
-  if (Number.isFinite(patch.radius)) next.radius = clampNum(Number(patch.radius), 0, 44);
+  if (typeof patch.theme === 'string') next.theme = themeId;
+  if (typeof patch.effect === 'string') next.effect = normalizeFxFor(patch.effect, themeId);
+  else if (typeof patch.theme === 'string') {
+    const fx = normalizeFxFor(cfg.effect, themeId);
+    if (fx !== cfg.effect) next.effect = fx;
+  }  if (Number.isFinite(patch.radius)) next.radius = clampNum(Number(patch.radius), 0, 44);
   if (Number.isFinite(patch.textOpacity)) next.textOpacity = clampNum(Number(patch.textOpacity), 0.1, 1);
   if (Number.isFinite(patch.bgOpacity)) next.bgOpacity = clampNum(Number(patch.bgOpacity), 0, 1);
   if (Number.isFinite(patch.fontSize)) next.fontSize = clampNum(Number(patch.fontSize), 24, 72);
