@@ -49,3 +49,21 @@ test('ready 与 error 控制行不作为帧返回', () => {
   assert.equal(parseHelperLine(JSON.stringify({ type: 'ready' })), null);
   assert.equal(parseHelperLine(JSON.stringify({ type: 'error', message: 'x' })), null);
 });
+
+test('音量与跳曲能力字段被解析并夹紧', () => {
+  const f = parseHelperLine(line({ appVolume: 1.7, appMuted: true, canSkipNext: true, canSkipPrev: false }));
+  assert.ok(f);
+  assert.equal(f.appVolume, 1);
+  assert.equal(f.appMuted, true);
+  assert.equal(f.canSkipNext, true);
+  assert.equal(f.canSkipPrev, false);
+});
+
+test('旧 tick 缺音量字段时给出安全默认值', () => {
+  const f = parseHelperLine(line({}));
+  assert.ok(f);
+  assert.equal(f.appVolume, 0);
+  assert.equal(f.appMuted, false);
+  assert.equal(f.canSkipNext, false);
+  assert.equal(f.canSkipPrev, false);
+});

@@ -7,6 +7,7 @@
 </head>
 <body>
   <div id="root" class="locked">
+    <div id="dragTop" data-hot title="拖动歌词位置" aria-label="拖动歌词位置"><i></i><i></i><i></i></div>
     <div id="stage">
       <div id="card">
         <canvas id="fx"></canvas>
@@ -79,6 +80,30 @@
             <div id="next"></div>
           </div>
         </div>
+        <div id="controls" data-hot>
+          <button id="prevBtn" class="ctrl tip" type="button" data-tip="上一首" aria-label="上一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.4" height="14" rx="1.2"/><path d="M19 6.4v11.2a.8.8 0 0 1-1.2.7l-9-5.6a.8.8 0 0 1 0-1.4l9-5.6a.8.8 0 0 1 1.2.7z"/></svg>
+          </button>
+          <div id="volumeWrap" class="ctrl-group" data-hot>
+            <button id="muteBtn" class="ctrl tip" type="button" data-tip="静音" aria-label="静音">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.2h3.2L12 5.6v12.8L7.2 14.8H4z"/><path d="M15.4 8.7a4.8 4.8 0 0 1 0 6.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M17.8 6.4a8 8 0 0 1 0 11.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/></svg>
+            </button>
+            <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="音乐音量" />
+          </div>
+          <button id="shuffleBtn" class="ctrl tip needs-spotify" type="button" data-tip="随机播放" aria-label="随机播放" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.2l9.6 10H20M4 17h3.2l9.6-10H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.2 4.4 20 7.2l-2.8 2.8M17.2 14.4 20 17.2l-2.8 2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="repeatBtn" class="ctrl tip needs-spotify" type="button" data-tip="循环模式：关闭" aria-label="循环模式" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 8.5h10.2l-2.4-2.4M17.5 15.5H7.3l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.5 6.1v4.1h-4.1M5.5 17.9v-4.1h4.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="nextBtn" class="ctrl tip" type="button" data-tip="下一首" aria-label="下一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16.6" y="5" width="2.4" height="14" rx="1.2"/><path d="M5 6.4v11.2a.8.8 0 0 0 1.2.7l9-5.6a.8.8 0 0 0 0-1.4l-9-5.6A.8.8 0 0 0 5 6.4z"/></svg>
+          </button>
+        </div>
+        <div id="queue" data-hot hidden>
+          <div class="q-title">接下来</div>
+          <div id="queueList"></div>
+        </div>
         <div id="bar"><i id="barFill"></i><i id="barHead"></i></div>
       </div>
     </div>
@@ -100,7 +125,7 @@
       <button id="hide">隐藏</button>
     </div>
 
-    <div id="resize" title="拖动缩放"></div>
+    <div id="resize" data-hot title="拖动调整位置与大小"></div>
   </div>
   <script type="module" src="../../dist/renderer.js"></script>
 </body>

@@ -38,8 +38,16 @@ const tick = () => {
     posMs: pos,
     durMs: Number(s.duration_ms ?? 0),
     isAd: s.is_ad === true,
+    appVolume: safe(() => client.appVolume, 0),
+    appMuted: safe(() => client.appMuted, false),
+    canSkipNext: s.can_skip_next === true,
+    canSkipPrev: s.can_skip_prev === true,
   });
 };
+
+function safe(fn, fallback) {
+  try { return fn(); } catch { return fallback; }
+}
 
 tick();
 timer = setInterval(tick, 200);
@@ -74,6 +82,17 @@ process.stdin.on('data', (chunk) => {
         client.play();
       } else if (cmd === 'pause') {
         client.pause();
+      } else if (cmd === 'next') {
+        client.next();
+      } else if (cmd === 'previous') {
+        client.previous();
+      } else if (cmd === 'volume') {
+        const v = Math.min(1, Math.max(0, Number(msg.value)));
+        if (Number.isFinite(v)) client.appVolume = v;
+      } else if (cmd === 'mute') {
+        client.appMuted = true;
+      } else if (cmd === 'unmute') {
+        client.appMuted = false;
       }
       out({ type: 'ack', cmd });
     } catch (e) {

@@ -3,8 +3,9 @@ import { FxCanvas } from './fx.ts';
 import { FX_LIST, normalizeFx, type FxId } from '../shared/fx.ts';
 import { THEMES, getTheme, type Theme } from '../shared/themes.ts';
 import type { LyricDoc, LyricLine } from '../shared/models.ts';
+import { layoutFor } from '../shared/layout.ts';
 
-interface Tick { gen: number; status: any; posMs: number; durMs: number }
+interface Tick { gen: number; status: any; posMs: number; durMs: number; appVolume?: number; appMuted?: boolean; canSkipNext?: boolean; canSkipPrev?: boolean }
 interface Track { gen: number; artist: string; title: string; album: string; durMs: number }
 interface Settings { color: string; boxColor: string; radius: number; textOpacity: number; bgOpacity: number; fontSize: number; theme: string; effect: string; showFrame: boolean; mode: 'locked' | 'edit' }
 type StylePatch = { color?: string; boxColor?: string; radius?: number; textOpacity?: number; bgOpacity?: number; fontSize?: number; theme?: string; effect?: string; showFrame?: boolean };
@@ -22,6 +23,14 @@ interface OverlayApi {
   resizeTo(w: number, h: number): void;
   getCover(q: { title: string; artist: string; album?: string }): Promise<{ dataUrl: string } | null>;
   playPause(): void;
+  transport(cmd: 'next' | 'previous'): void;
+  setVolume(value: number): void;
+  setMuted(muted: boolean): void;
+  moveWindow(dx: number, dy: number): void;
+  endMove(): void;
+  startResizeBL(): void;
+  resizeBL(dx: number, dy: number): void;
+  endResizeBL(): void;
   setHover(hover: boolean): void;
   hide(): void;
   ready(): void;
@@ -56,6 +65,17 @@ const resizeEl = document.getElementById('resize')!;
 const bb8El = document.getElementById('bb8') as HTMLButtonElement;
 const textcolEl = document.getElementById('textcol')!;
 const fxCanvas = document.getElementById('fx') as HTMLCanvasElement;
+const dragTopEl = document.getElementById('dragTop') as HTMLElement;
+const controlsEl = document.getElementById('controls') as HTMLElement;
+const prevBtn = document.getElementById('prevBtn') as HTMLButtonElement;
+const nextBtn = document.getElementById('nextBtn') as HTMLButtonElement;
+const volumeWrap = document.getElementById('volumeWrap') as HTMLElement;
+const volumeEl = document.getElementById('volume') as HTMLInputElement;
+const muteBtn = document.getElementById('muteBtn') as HTMLButtonElement;
+const shuffleBtn = document.getElementById('shuffleBtn') as HTMLButtonElement;
+const repeatBtn = document.getElementById('repeatBtn') as HTMLButtonElement;
+const queueEl = document.getElementById('queue') as HTMLElement;
+const queueListEl = document.getElementById('queueList') as HTMLElement;
 
 for (const t of THEMES) {
   const o = document.createElement('option');
@@ -444,7 +464,10 @@ function fitFont() {
   r.setProperty('--font-size', `${base}px`);
   const naturalW = dim.scrollWidth || 0;
   const edit = root.classList.contains('edit');
-  const availH = window.innerHeight - (edit ? 34 : 0) - 4;
+  const controlsH = (controlsEl?.offsetHeight || 28) + 2;
+  let availH = window.innerHeight - (edit ? 34 : 0) - controlsH - 4;
+  // 纵向模式下方要给队列留空间，歌词区不再吃掉整窗高度。
+  if (root.classList.contains('tall')) availH = Math.min(availH, window.innerHeight * 0.4);
   let f = Math.min(base, Math.max(11, availH / 2.85));
   if (naturalW > 0) {
     // 以歌词列实际宽度为准：左侧 BB-8 列已被布局排除，长句不会压到图标。
@@ -471,6 +494,7 @@ function applyVars(textOpacity: number, bgOpacity: number, radius: number, _font
 
 // 自适应后重排当前句的词级刻度，避免卡拉OK位置错位。
 function relayout() {
+  applyLayout();
   fitFont();
   if (currentLine) {
     const spans = Array.from(fill.querySelectorAll('span')) as HTMLElement[];
@@ -479,6 +503,13 @@ function relayout() {
   fx.resize();
   barWidth = barEl.clientWidth;
   updateSize();
+}
+
+function applyLayout() {
+  const l = layoutFor(window.innerWidth, window.innerHeight);
+  root.classList.toggle('compact', l.compact);
+  root.classList.toggle('wide', l.wide);
+  root.classList.toggle('tall', l.tall);
 }
 
 function updateSize() {
@@ -494,7 +525,10 @@ function applyFrame() {
 function setModeClass(mode: 'locked' | 'edit') {
   root.classList.toggle('edit', mode === 'edit');
   root.classList.toggle('locked', mode !== 'edit');
-  if (mode === 'edit') setBb8Hot(false);
+  if (mode === 'edit') {
+    root.classList.remove('interactive', 'top-near');
+    bb8El.classList.remove('hot');
+  }
   relayout();
 }
 
@@ -588,23 +622,41 @@ frameBtn.addEventListener('click', () => {
 doneEl.addEventListener('click', () => api.setMode('locked'));
 hideEl.addEventListener('click', () => api.hide());
 
-// ---------- BB-8：锁定态悬停时临时接管鼠标，点击切换播放 ----------
-let bb8Hot = false;
-function setBb8Hot(hot: boolean) {
-  if (hot === bb8Hot) return;
-  bb8Hot = hot;
-  bb8El.classList.toggle('hot', hot);
-  if (!root.classList.contains('edit')) api.setHover(hot);
+// ---------- 锁定态交互热区：BB8、控制条、顶部拖动、左下缩放 ----------
+let interactive = false;
+function setInteractive(on: boolean) {
+  if (on === interactive) return;
+  interactive = on;
+  root.classList.toggle('interactive', on);
+  if (!root.classList.contains('edit')) api.setHover(on);
 }
+
+const inRect = (el: Element, x: number, y: number, pad = 4) => {
+  const r = el.getBoundingClientRect();
+  return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+};
+
+let dragging = false;
+let resizing = false;
+let volumeActive = false;
+
 document.addEventListener('mousemove', (e) => {
   if (root.classList.contains('edit')) return;
-  const r = bb8El.getBoundingClientRect();
-  setBb8Hot(
-    e.clientX >= r.left - 5 && e.clientX <= r.right + 5 &&
-    e.clientY >= r.top - 5 && e.clientY <= r.bottom + 5,
-  );
+  const bb8Hit = inRect(bb8El, e.clientX, e.clientY, 6);
+  bb8El.classList.toggle('hot', bb8Hit);
+  const topNear = e.clientY <= 18 && Math.abs(e.clientX - window.innerWidth / 2) <= 100;
+  root.classList.toggle('top-near', topNear);
+  if (dragging || resizing || volumeActive) return;
+  const hot = bb8Hit || topNear || inRect(controlsEl, e.clientX, e.clientY) ||
+    inRect(resizeEl, e.clientX, e.clientY, 8) ||
+    (!queueEl.hidden && inRect(queueEl, e.clientX, e.clientY));
+  setInteractive(hot);
 });
-document.addEventListener('mouseleave', () => setBb8Hot(false));
+document.addEventListener('mouseleave', () => {
+  root.classList.remove('top-near');
+  bb8El.classList.remove('hot');
+  if (!dragging && !resizing && !volumeActive) setInteractive(false);
+});
 
 let bb8TapTimer: number | null = null;
 function tapBb8() {
@@ -617,39 +669,156 @@ function tapBb8() {
     bb8El.classList.remove('tap');
   }, 480);
 }
+let suppressBb8Click = false;
 bb8El.addEventListener('click', () => {
+  if (suppressBb8Click) return;
   api.playPause();
   tapBb8();
 });
 
-// ---------- 右下角拖动缩放 ----------
-let resizing = false;
-let startX = 0, startY = 0, startW = 0, startH = 0;
+// ---------- 拖动窗口：顶部小标识 / 按住 BB8 ----------
+interface DragState { mode: 'bb8' | 'top'; id: number; sx: number; sy: number; lx: number; ly: number; started: boolean; moved: boolean }
+let drag: DragState | null = null;
+let moveX = 0, moveY = 0, moveRaf = 0;
+
+function queueMove(dx: number, dy: number) {
+  moveX += dx; moveY += dy;
+  if (moveRaf) return;
+  moveRaf = requestAnimationFrame(() => {
+    moveRaf = 0;
+    const x = moveX, y = moveY;
+    moveX = 0; moveY = 0;
+    if (x || y) api.moveWindow(x, y);
+  });
+}
+
+function beginDrag(e: PointerEvent, mode: 'bb8' | 'top', el: HTMLElement) {
+  if (e.button !== 0) return;
+  setInteractive(true);
+  dragging = true;
+  drag = {
+    mode, id: e.pointerId,
+    sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY,
+    started: mode === 'top', moved: false,
+  };
+  try { el.setPointerCapture(e.pointerId); } catch {}
+  if (mode === 'top') el.classList.add('dragging');
+  e.preventDefault();
+}
+
+function moveDrag(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const total = Math.hypot(e.screenX - drag.sx, e.screenY - drag.sy);
+  if (!drag.started && total > 3) drag.started = true;
+  if (!drag.started) return;
+  const dx = e.screenX - drag.lx;
+  const dy = e.screenY - drag.ly;
+  drag.lx = e.screenX;
+  drag.ly = e.screenY;
+  if (dx || dy) { drag.moved = true; queueMove(dx, dy); }
+  e.preventDefault();
+}
+
+function endDrag(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const wasBb8 = drag.mode === 'bb8';
+  const didMove = drag.started || drag.moved;
+  const el = e.currentTarget as HTMLElement;
+  try { el.releasePointerCapture(e.pointerId); } catch {}
+  el.classList.remove('dragging');
+  drag = null;
+  dragging = false;
+  if (didMove) {
+    api.endMove();
+    if (wasBb8) {
+      suppressBb8Click = true;
+      window.setTimeout(() => { suppressBb8Click = false; }, 60);
+    }
+  }
+}
+
+for (const [el, mode] of [[bb8El, 'bb8'], [dragTopEl, 'top']] as const) {
+  el.addEventListener('pointerdown', (e) => beginDrag(e, mode, el));
+  el.addEventListener('pointermove', moveDrag);
+  el.addEventListener('pointerup', endDrag);
+  el.addEventListener('pointercancel', endDrag);
+}
+
+// ---------- 左下角缩放：同时改变位置与尺寸 ----------
+let rszSX = 0, rszSY = 0, rszX = 0, rszY = 0, rszRaf = 0;
+
+function flushResize() {
+  rszRaf = 0;
+  api.resizeBL(rszX, rszY);
+}
+
 resizeEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
   resizing = true;
-  startX = e.screenX; startY = e.screenY;
-  startW = window.innerWidth; startH = window.innerHeight;
+  setInteractive(true);
+  rszSX = e.screenX; rszSY = e.screenY; rszX = 0; rszY = 0;
+  api.startResizeBL();
   resizeEl.setPointerCapture(e.pointerId);
   e.preventDefault();
 });
 resizeEl.addEventListener('pointermove', (e) => {
   if (!resizing) return;
-  const w = Math.max(400, Math.round(startW + (e.screenX - startX)));
-  const h = Math.max(90, Math.round(startH + (e.screenY - startY)));
-  api.resizeTo(w, h);
+  rszX = e.screenX - rszSX;
+  rszY = e.screenY - rszSY;
+  if (!rszRaf) rszRaf = requestAnimationFrame(flushResize);
 });
 const endResize = (e: PointerEvent) => {
   if (!resizing) return;
   resizing = false;
+  if (rszRaf) { cancelAnimationFrame(rszRaf); rszRaf = 0; }
+  api.endResizeBL();
   try { resizeEl.releasePointerCapture(e.pointerId); } catch {}
 };
 resizeEl.addEventListener('pointerup', endResize);
 resizeEl.addEventListener('pointercancel', endResize);
 
-window.addEventListener('resize', relayout);
+// ---------- 控制条 ----------
+let muted = false;
+prevBtn.addEventListener('click', () => api.transport('previous'));
+nextBtn.addEventListener('click', () => api.transport('next'));
+muteBtn.addEventListener('click', () => {
+  muted = !muted;
+  api.setMuted(muted);
+  syncMute();
+});
+volumeEl.addEventListener('pointerdown', () => {
+  volumeActive = true;
+  setInteractive(true);
+});
+window.addEventListener('pointerup', () => {
+  volumeActive = false;
+});
+volumeEl.addEventListener('input', () => {
+  const v = Number(volumeEl.value);
+  if (Number.isFinite(v)) api.setVolume(v / 100);
+});
+
+function syncMute() {
+  muteBtn.classList.toggle('muted', muted);
+  muteBtn.dataset.tip = muted ? '取消静音' : '静音';
+}
+
+const trackHistory: Track[] = [];
+function updatePrevTip() {
+  const p = trackHistory[trackHistory.length - 1];
+  prevBtn.dataset.tip = p
+    ? `上一首 · ${p.title}${p.artist ? ` — ${p.artist}` : ''}`
+    : '上一首';
+}
+updatePrevTip();
 
 // ---------- 事件 ----------
 api.onTrack((t) => {
+  if (lastTrack && lastTrack.gen !== t.gen) {
+    trackHistory.push(lastTrack);
+    if (trackHistory.length > 30) trackHistory.shift();
+    updatePrevTip();
+  }
   gen = t.gen;
   doc = null;
   displayable = [];
@@ -682,6 +851,15 @@ let lastStatus = '';
 api.onTick((t) => {
   if (t.gen !== gen) return;
   durMs = t.durMs;
+  if (!volumeActive && typeof t.appVolume === 'number') {
+    volumeEl.value = String(Math.round(Math.min(1, Math.max(0, t.appVolume)) * 100));
+  }
+  if (typeof t.appMuted === 'boolean') {
+    muted = t.appMuted;
+    syncMute();
+  }
+  if (typeof t.canSkipPrev === 'boolean') prevBtn.disabled = !t.canSkipPrev;
+  if (typeof t.canSkipNext === 'boolean') nextBtn.disabled = !t.canSkipNext;
   const st = String(t.status);
   const playing = st === 'PLAYING' || st === 'CHANGING_TRACK';
   bb8El.classList.toggle('playing', playing);

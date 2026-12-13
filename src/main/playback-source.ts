@@ -3,12 +3,16 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { parseHelperLine, type PlaybackFrame } from '../shared/helper-protocol.ts';
 
+export type TransportCommand =
+  | { cmd: 'toggle' | 'play' | 'pause' | 'next' | 'previous' | 'mute' | 'unmute' }
+  | { cmd: 'volume'; value: number };
+
 export interface PlaybackSource {
   readonly id: string;
   start(): void;
   stop(): void;
   latest(): PlaybackFrame | null;
-  send(cmd: 'toggle' | 'play' | 'pause'): boolean;
+  send(cmd: TransportCommand): boolean;
   onFrame(cb: (frame: PlaybackFrame) => void): () => void;
   onError(cb: (msg: string) => void): () => void;
 }
@@ -48,11 +52,11 @@ export class SpotifyctlSource implements PlaybackSource {
     return this.#latest;
   }
 
-  send(cmd: 'toggle' | 'play' | 'pause'): boolean {
+  send(cmd: TransportCommand): boolean {
     const c = this.#child;
     if (!c?.stdin || c.stdin.destroyed) return false;
     try {
-      c.stdin.write(`${JSON.stringify({ cmd })}\n`);
+      c.stdin.write(`${JSON.stringify(cmd)}\n`);
       return true;
     } catch {
       return false;

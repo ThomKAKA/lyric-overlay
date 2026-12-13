@@ -193,8 +193,14 @@ function playPause() {
     log(`[transport] demo ${demoPlaying ? 'play' : 'pause'}`);
     return;
   }
-  const ok = source.send('toggle');
+  const ok = source.send({ cmd: 'toggle' });
   log(`[transport] toggle sent=${ok}`);
+}
+
+function transport(cmd) {
+  if (DEMO) { log(`[transport] demo ${cmd} ignored`); return; }
+  const ok = source.send({ cmd });
+  log(`[transport] ${cmd} sent=${ok}`);
 }
 
 // 窗口显隐带内容淡入淡出：隐藏时先让渲染层淡出，再真正隐藏。
@@ -331,7 +337,11 @@ function wireSource() {
         }
       }).catch((e) => log(`[lyric] resolve error ${e?.message ?? e}`));
     }
-    lastTick = { gen, status: f.status, posMs: f.posMs, durMs: f.durMs };
+    lastTick = {
+      gen, status: f.status, posMs: f.posMs, durMs: f.durMs,
+      appVolume: f.appVolume, appMuted: f.appMuted,
+      canSkipNext: f.canSkipNext, canSkipPrev: f.canSkipPrev,
+    };
     send('playback:tick', lastTick);
   });
   source.start();
@@ -372,7 +382,10 @@ function startDemo() {
     const now = Date.now();
     if (demoPlaying) demoElapsed += Math.min(1000, now - demoMark);
     demoMark = now;
-    send('playback:tick', { gen: 1, status: demoPlaying ? 'PLAYING' : 'PAUSED', posMs: demoElapsed, durMs: 30000 });
+    send('playback:tick', {
+      gen: 1, status: demoPlaying ? 'PLAYING' : 'PAUSED', posMs: demoElapsed, durMs: 30000,
+      appVolume: 1, appMuted: false, canSkipNext: true, canSkipPrev: true,
+    });
   }, 200);
 }
 
@@ -429,6 +442,51 @@ ipcMain.on('overlay:resize', (_e, size) => {
 });
 ipcMain.handle('overlay:cover', (_e, q) => fetchCover(q));
 ipcMain.on('overlay:play-pause', () => playPause());
+ipcMain.on('overlay:transport', (_e, cmd) => {
+  if (cmd === 'next' || cmd === 'previous') transport(cmd);
+});
+ipcMain.on('overlay:volume', (_e, v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return;
+  if (!DEMO) source.send({ cmd: 'volume', value: clampNum(n, 0, 1) });
+});
+ipcMain.on('overlay:mute', (_e, muted) => {
+  if (!DEMO) source.send({ cmd: muted ? 'mute' : 'unmute' });
+});
+
+// 无边框窗口自行拖动：渲染层按屏幕坐标增量下发，主进程夹进当前工作区。
+ipcMain.on('overlay:move', (_e, d) => {
+  if (!alive() || !d) return;
+  const b = win.getBounds();
+  const dx = clampNum(Math.round(Number(d.dx) || 0), -400, 400);
+  const dy = clampNum(Math.round(Number(d.dy) || 0), -400, 400);
+  const wa = screen.getDisplayMatching(b).workArea;
+  const x = clampNum(b.x + dx, wa.x, Math.max(wa.x, wa.x + wa.width - b.width));
+  const y = clampNum(b.y + dy, wa.y, Math.max(wa.y, wa.y + wa.height - b.height));
+  win.setPosition(x, y);
+});
+ipcMain.on('overlay:move-end', () => persistBounds());
+
+// 左下角缩放：以按下时的窗口边界为基准，同时改 x/y/w/h。
+let blStart = null;
+ipcMain.on('overlay:resize-bl-start', () => {
+  if (alive()) blStart = win.getBounds();
+});
+ipcMain.on('overlay:resize-bl', (_e, d) => {
+  if (!alive() || !blStart || !d) return;
+  const dx = clampNum(Math.round(Number(d.dx) || 0), -6000, 6000);
+  const dy = clampNum(Math.round(Number(d.dy) || 0), -6000, 6000);
+  const wa = screen.getDisplayMatching(blStart).workArea;
+  const w = clampNum(blStart.width - dx, 400, wa.width);
+  const h = clampNum(blStart.height + dy, 90, wa.height);
+  const x = clampNum(blStart.x + (blStart.width - w), wa.x, wa.x + wa.width - w);
+  const y = clampNum(blStart.y, wa.y, wa.y + wa.height - h);
+  win.setBounds({ x, y, width: w, height: h });
+});
+ipcMain.on('overlay:resize-bl-end', () => {
+  blStart = null;
+  persistBounds();
+});
 ipcMain.on('overlay:hover', (_e, hover) => {
   if (!alive() || currentMode === 'edit') return;
   if (hover) win.setIgnoreMouseEvents(false);

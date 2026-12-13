@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { layoutFor } from '../shared/layout.ts';
+
+test('常规横向窗口不触发紧凑或纵向', () => {
+  const l = layoutFor(1100, 220);
+  assert.equal(l.compact, false);
+  assert.equal(l.tall, false);
+  assert.equal(l.wide, true);
+});
+
+test('窄窗或矮窗进入紧凑模式', () => {
+  assert.equal(layoutFor(520, 220).compact, true);
+  assert.equal(layoutFor(1100, 130).compact, true);
+});
+
+test('高窗优先进入纵向队列模式', () => {
+  const l = layoutFor(520, 420);
+  assert.equal(l.tall, true);
+  assert.equal(l.compact, false);
+});
+
+test('刚好到宽窗阈值时展开', () => {
+  assert.equal(layoutFor(820, 220).wide, true);
+  assert.equal(layoutFor(819, 220).wide, false);
+});

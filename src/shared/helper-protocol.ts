@@ -11,6 +11,10 @@ export interface PlaybackFrame {
   posMs: number;
   durMs: number;
   isAd: boolean;
+  appVolume: number;
+  appMuted: boolean;
+  canSkipNext: boolean;
+  canSkipPrev: boolean;
 }
 
 const KNOWN: ReadonlySet<string> = new Set([
@@ -52,5 +56,9 @@ export function parseHelperLine(line: string): PlaybackFrame | null {
     posMs: num(o.posMs),
     durMs: num(o.durMs),
     isAd: o.isAd === true,
+    appVolume: Math.min(1, Math.max(0, num(o.appVolume))),
+    appMuted: o.appMuted === true,
+    canSkipNext: o.canSkipNext === true,
+    canSkipPrev: o.canSkipPrev === true,
   };
 }
