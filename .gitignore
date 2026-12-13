@@ -7,6 +7,7 @@ electron-run.out
 electron-win32-x64.zip
 
 # 本地截图与调试产物
+.tmp/
 .shot-profile/
 .shot-light/
 .probe*/

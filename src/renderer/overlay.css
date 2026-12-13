@@ -45,6 +45,7 @@ body {
 #card {
   position: relative;
   width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -68,6 +69,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: flex-basis 0.22s var(--ease);
 }
 #textcol {
   flex: 1 1 auto;
@@ -429,7 +431,8 @@ body {
   background: color-mix(in srgb, var(--text-base, #fff) 7%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-base, #fff) 9%, transparent);
   opacity: 0.66;
-  transition: opacity 0.2s var(--ease), background 0.2s ease;
+  transition: opacity 0.2s var(--ease), background 0.2s ease,
+    gap 0.22s var(--ease), height 0.22s var(--ease), padding 0.22s var(--ease);
 }
 #root.interactive #controls,
 #root.edit #controls { opacity: 1; }
@@ -447,9 +450,13 @@ body {
   color: inherit;
   opacity: 0.88;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease, opacity 0.16s ease;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease, opacity 0.16s ease,
+    width 0.22s var(--ease), height 0.22s var(--ease), padding 0.22s var(--ease);
 }
-.ctrl svg { width: 17px; height: 17px; fill: currentColor; display: block; }
+.ctrl svg {
+  width: 17px; height: 17px; fill: currentColor; display: block;
+  transition: width 0.22s var(--ease), height 0.22s var(--ease);
+}
 .ctrl svg [fill="none"] { fill: none; }
 .ctrl:hover { background: color-mix(in srgb, currentColor 14%, transparent); color: var(--text-base, #fff); opacity: 1; }
 .ctrl:active { transform: scale(0.9); }
@@ -466,6 +473,7 @@ body {
   height: 3px;
   accent-color: var(--bar, #fff);
   cursor: pointer;
+  transition: width 0.22s var(--ease);
 }
 #muteBtn.muted svg { opacity: 0.5; }
 #muteBtn.muted::before {
@@ -507,19 +515,20 @@ body {
 .ctrl[hidden] { display: none; }
 
 /* ---------- 纵向长窗：歌曲队列 ---------- */
+/* 队列高度与透明度由主进程逐帧写入变量：窗口拖高时像抽屉一样连续展开，不做断点跳变。 */
 #queue {
   position: relative;
   z-index: 1;
-  display: none;
-  min-height: 0;
-  width: 100%;
-  padding: 4px 2px 2px;
-  text-align: left;
-}
-#root.tall #queue:not([hidden]) {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  min-height: 0;
+  max-height: var(--queue-h, 0px);
+  width: 100%;
+  padding: 4px 2px 2px;
+  text-align: left;
+  overflow: hidden;
+  opacity: var(--queue-o, 0);
 }
 .q-title {
   flex: 0 0 auto;
@@ -611,12 +620,7 @@ body {
   #resize { width: 16px; height: 16px; }
 }
 
-/* 纵向布局让卡片铺满并给队列留出空间 */
-#root.tall #stage { padding: 4px 16px 0; align-items: stretch; }
-#root.tall #card { height: 100%; justify-content: flex-start; }
-#root.tall #body { flex: 0 0 auto; padding-top: 8px; }
-#root.tall #controls { flex: 0 0 auto; flex-wrap: wrap; height: auto; min-height: 28px; }
-#root.tall #bar { left: 16px; right: 16px; }
+/* 卡片始终铺满窗口：缩放时边缘连续跟随，不再在纵向断点处突然拉高。 */
 
 /* ---------- 编辑态工具栏 ---------- */
 #toolbar {
@@ -819,7 +823,7 @@ body {
 #root.edit #resize { opacity: 1; pointer-events: auto; }
 
 /* ---------- 最小态：只剩 BB-8 ---------- */
-#root.mini #card { width: auto; padding: 0; }
+#root.mini #card { width: auto; height: auto; padding: 0; }
 #root.mini #card::before,
 #root.mini #card::after,
 #root.mini #fx,

@@ -532,8 +532,11 @@ function fitFont() {
   const edit = root.classList.contains('edit');
   const controlsH = (controlsEl?.offsetHeight || 28) + 2;
   let availH = window.innerHeight - (edit ? 34 : 0) - controlsH - 4;
-  // 纵向模式下方要给队列留空间，歌词区不再吃掉整窗高度。
-  if (root.classList.contains('tall')) availH = Math.min(availH, window.innerHeight * 0.4);
+  // 队列展开多少，歌词区就让出多少，避免在阈值处字号突然收缩。
+  if (tallMix > 0) {
+    const cap = window.innerHeight * 0.4;
+    availH -= tallMix * Math.max(0, availH - cap);
+  }
   // 字号以用户设置为基准：长句按宽度收缩，宽窗允许适度放大铺满，再由高度封顶。
   const maxGrow = Math.max(base, Math.min(96, base * 1.6));
   let f = Math.max(11, availH / 2.3);
@@ -573,6 +576,9 @@ function relayout() {
   updateSize();
 }
 
+// 队列随窗口高度平滑展开：0 = 收起，1 = 完全展开；拖拽缩放时逐帧更新，避免断点跳变。
+let tallMix = 0;
+
 function applyLayout() {
   const l = layoutFor(window.innerWidth, window.innerHeight);
   const mini = l.mini && !root.classList.contains('edit');
@@ -580,7 +586,12 @@ function applyLayout() {
   root.classList.toggle('compact', l.compact);
   root.classList.toggle('wide', l.wide);
   root.classList.toggle('tall', l.tall);
-  queueEl.hidden = !l.tall;
+  const h = window.innerHeight;
+  const w = window.innerWidth;
+  tallMix = mini ? 0 : Math.max(0, Math.min(1, Math.min(h - 340, h - w * 0.8) / 60));
+  root.style.setProperty('--queue-h', `${Math.round(tallMix * h)}px`);
+  root.style.setProperty('--queue-o', String(Math.min(1, tallMix * 2.5)));
+  queueEl.inert = tallMix <= 0;
   if (mini) root.classList.remove('top-near');
   bb8El.title = mini
     ? '播放 / 暂停；拖动 BB-8 移动，拖右下角放大'
@@ -756,7 +767,7 @@ document.addEventListener('mousemove', (e) => {
     (!mini && inRect(controlsEl, e.clientX, e.clientY)) ||
     (!mini && inRect(barEl, e.clientX, e.clientY, 2)) ||
     inRect(resizeEl, e.clientX, e.clientY, 8) ||
-    (!mini && !queueEl.hidden && inRect(queueEl, e.clientX, e.clientY));
+    (!mini && inRect(queueEl, e.clientX, e.clientY));
   setInteractive(hot);
 });
 document.addEventListener('mouseleave', () => {

@@ -13,7 +13,7 @@ export function layoutFor(w: number, h: number): LayoutMode {
   return {
     mini,
     tall,
-    compact: !tall && !mini && (w < 620 || h < 150),
+    compact: !mini && (w < 620 || h < 150),
     wide: !tall && !mini && w >= 820,
   };
 }

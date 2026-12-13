@@ -14,10 +14,11 @@ test('窄窗或矮窗进入紧凑模式', () => {
   assert.equal(layoutFor(1100, 130).compact, true);
 });
 
-test('高窗优先进入纵向队列模式', () => {
+test('高窗进入纵向队列模式，窄高窗仍保持紧凑控制', () => {
   const l = layoutFor(520, 420);
   assert.equal(l.tall, true);
-  assert.equal(l.compact, false);
+  assert.equal(l.compact, true);
+  assert.equal(layoutFor(900, 900).compact, false);
 });
 
 test('刚好到宽窗阈值时展开', () => {
