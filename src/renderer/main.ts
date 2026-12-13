@@ -4,6 +4,7 @@ import { normalizeFxFor, fxGroupsFor, isFxAllowed, FX_FALLBACK, type FxId, type 
 import { THEMES, getTheme, type Theme } from '../shared/themes.ts';
 import type { LyricDoc, LyricLine } from '../shared/models.ts';
 import { layoutFor } from '../shared/layout.ts';
+import { karaokeBounds } from '../shared/timing.ts';
 import {
   EMPTY_QUEUE, repeatLabel,
   type RepeatState, type SpotifyUiState,
@@ -11,8 +12,8 @@ import {
 
 interface Tick { gen: number; status: any; posMs: number; durMs: number; appVolume?: number; appMuted?: boolean; canSkipNext?: boolean; canSkipPrev?: boolean }
 interface Track { gen: number; artist: string; title: string; album: string; durMs: number }
-interface Settings { color: string; boxColor: string; radius: number; textOpacity: number; bgOpacity: number; fontSize: number; theme: string; effect: string; showFrame: boolean; mode: 'locked' | 'edit' }
-type StylePatch = { color?: string; boxColor?: string; radius?: number; textOpacity?: number; bgOpacity?: number; fontSize?: number; theme?: string; effect?: string; showFrame?: boolean };
+interface Settings { color: string; boxColor: string; radius: number; textOpacity: number; bgOpacity: number; fontSize: number; theme: string; effect: string; showFrame: boolean; mode: 'locked' | 'edit'; lyricOffsets?: Record<string, number> }
+type StylePatch = { color?: string; boxColor?: string; radius?: number; textOpacity?: number; bgOpacity?: number; fontSize?: number; theme?: string; effect?: string; showFrame?: boolean; lyricOffsets?: Record<string, number> };
 
 interface OverlayApi {
   onTick(cb: (t: Tick) => void): void;
@@ -71,6 +72,8 @@ const radiusEl = document.getElementById('radius') as HTMLInputElement;
 const textOpacityEl = document.getElementById('textOpacity') as HTMLInputElement;
 const bgOpacityEl = document.getElementById('bgOpacity') as HTMLInputElement;
 const fontSizeEl = document.getElementById('fontSize') as HTMLInputElement;
+const lyricOffsetEl = document.getElementById('lyricOffset') as HTMLInputElement;
+const lyricOffsetValEl = document.getElementById('lyricOffsetVal') as HTMLElement;
 const themeEl = document.getElementById('theme') as HTMLSelectElement;
 const effectEl = document.getElementById('effect') as HTMLSelectElement;
 const sizeEl = document.getElementById('size')!;
@@ -165,17 +168,8 @@ function report(m: string) { api.report(m); }
 
 // ---------- 行渲染 ----------
 function measure(spans: HTMLElement[], words: LyricLine['words'], t0: number, t1: number) {
-  if (words && spans.length === words.length) {
-    const b: { t: number; x: number }[] = [{ t: t0, x: 0 }];
-    for (let i = 0; i < spans.length; i++) {
-      const right = spans[i].offsetLeft + spans[i].offsetWidth;
-      b.push({ t: words[i].t0, x: right });
-    }
-    bounds = b;
-  } else {
-    const w = spans[0] ? spans[0].offsetWidth : 0;
-    bounds = [{ t: t0, x: 0 }, { t: t1, x: w }];
-  }
+  const rights = spans.map((s) => s.offsetLeft + s.offsetWidth);
+  bounds = karaokeBounds(words, rights, t0, t1);
   lineWidth = bounds.length ? bounds[bounds.length - 1].x : 0;
 }
 
@@ -293,8 +287,9 @@ function playbackPos(now: number): number {
 
 function renderFrame(now: number) {
   if (!doc || !displayable.length) return;
-  const pos = playbackPos(now);
-  if (durMs > 0) setProgress(pos / durMs);
+  const rawPos = playbackPos(now);
+  if (durMs > 0) setProgress(rawPos / durMs);
+  const pos = rawPos + lyricOffset;
 
   const idx = findActive(pos);
   if (idx !== activeIndex && idx >= 0) {
@@ -344,6 +339,21 @@ function renderOnce() {
 // 自定义覆盖：空字符串表示跟随主题。
 let accentOverride = '';
 let boxOverride = '';
+// 词偏：按歌曲 key 记忆，0.5 秒步进；正值让歌词提前（显示为「快」）。
+let lyricOffsets: Record<string, number> = {};
+let lyricOffset = 0;
+const clampOffset = (ms: number) => Math.max(-10_000, Math.min(10_000, Math.round(ms / 500) * 500));
+const offsetLabel = (ms: number) => {
+  if (!ms) return '同步';
+  const s = (Math.abs(ms) / 1000).toFixed(1);
+  return ms > 0 ? `快 ${s}s` : `慢 ${s}s`;
+};
+function applyTrackOffset(key?: string) {
+  lyricOffset = key ? clampOffset(Number(lyricOffsets[key]) || 0) : 0;
+  lyricOffsetEl.value = String(lyricOffset / 1000);
+  lyricOffsetValEl.textContent = offsetLabel(lyricOffset);
+  activeIndex = -2;
+}
 // 「随心·自适应」按当前歌曲动态生成的主题。
 let autoTheme: Theme | null = null;
 
@@ -743,6 +753,18 @@ radiusEl.addEventListener('input', () => {
 fontSizeEl.addEventListener('input', () => {
   applyFromInputs();
   saveSoon({ fontSize: Number(fontSizeEl.value) });
+});
+
+lyricOffsetEl.addEventListener('input', () => {
+  lyricOffset = clampOffset(Number(lyricOffsetEl.value) * 1000);
+  lyricOffsetValEl.textContent = offsetLabel(lyricOffset);
+  const key = doc?.trackKey;
+  if (key) {
+    if (lyricOffset) lyricOffsets[key] = lyricOffset;
+    else delete lyricOffsets[key];
+    saveSoon({ lyricOffsets: { ...lyricOffsets } });
+  }
+  if (!loopOn) renderOnce();
 });
 
 frameBtn.addEventListener('click', () => {
@@ -1217,8 +1239,9 @@ api.onLyric(({ gen: g, doc: d }) => {
   if (g !== gen) return;
   doc = d;
   displayable = d.lines.filter((l) => l.text !== '');
-  activeIndex = -2;
   bounds = [];
+  applyTrackOffset(d.trackKey);
+  if (!loopOn) renderOnce();
 });
 
 api.onMissing(({ gen: g, reason }) => {
@@ -1292,6 +1315,8 @@ api.getSettings().then((s) => {
   bgOpacityEl.value = String(s.bgOpacity);
   radiusEl.value = String(s.radius);
   fontSizeEl.value = String(s.fontSize);
+  lyricOffsets = s.lyricOffsets || {};
+  applyTrackOffset(doc?.trackKey);
   const fxId = normalizeFxFor(s.effect, themeId);
   rebuildEffectOptions(themeId, fxId);
   currentFx = fxId;

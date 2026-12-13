@@ -6,7 +6,7 @@
 
 1. 读 `docs/WORKLOG.md`：当前状态、最近改动、未完成与下一步。
 2. 读本文件：硬约束、不变量与验收标准。
-3. 跑 `npm test`：确认 121/121 通过后再动手。
+3. 跑 `npm test`：确认 125/125 通过后再动手。
 4. 再修改代码。
 
 ## 1. 项目是什么
@@ -31,7 +31,7 @@ Windows 桌面歌词悬浮层：Electron 透明置顶窗口，读取系统 SMTC 
 cd "D:/Qoder work space/lyric-overlay"
 
 npm run build            # 构建 dist/renderer.js（与 build:renderer 等价）
-npm test                 # Node 原生测试，当前 121 项
+npm test                 # Node 原生测试，当前 125 项
 npm start                # 启动（需先 build）
 npm run build:portable   # 打包便携版到 release/LyricOverlay/
 npx electron src/main/main.mjs --demo   # 演示曲目，无需 Spotify
@@ -53,9 +53,10 @@ npx electron src/main/main.mjs --demo --shot --user-data-dir=".tmp/profile"
 | `src/renderer/fx.ts` | Canvas 动效引擎与 26 种动效绘制 |
 | `src/renderer/overlay.css` | 卡片/控制条/队列/编辑态样式与响应式规则 |
 | `src/shared/layout.ts` | `layoutFor`：mini / tall / compact / wide 判定 |
+| `src/shared/timing.ts` | 词级卡拉 OK 的时间→像素折线（`karaokeBounds`） |
 | `src/shared/themes.ts` | 主题注册表、自适应配色、8 大行星主题 |
 | `src/shared/fx.ts` | 动效注册表、专属归属与回退归一化 |
-| `src/test/*.spec.ts` | 121 项测试 |
+| `src/test/*.spec.ts` | 125 项测试 |
 | `docs/WORKLOG.md` | 会话日志（先读） |
 
 ## 5. 硬约束与关键不变量
@@ -66,13 +67,14 @@ npx electron src/main/main.mjs --demo --shot --user-data-dir=".tmp/profile"
 - **队列平滑**：队列常驻 flex，高度与透明度只由 `--queue-h`/`--queue-o` 驱动，`applyLayout` 以 `tallMix = clamp(min(h-340, h-0.8w)/60, 0, 1)` 逐帧计算；`fitFont` 同步把可用高度从常态过渡到 `h*0.4` 上限。不要恢复 `display:none` 或 `hidden` 断点切换。
 - **主题/动效**：专属动效必须声明 `ownerTheme` 且只在所属主题下可选；切换主题保持当前动效，非法时回退 `flow`；主进程与 `get-settings`/`set-settings` 都要调用 `normalizeFxFor`。
 - **播放时钟**：seek 后 `seekTo` 硬锚定并短暂忽略旧样本；卡拉 OK 依赖 LRCLIB 词级时间轴，缺词级时按行、纯文本按曲长估算。
+- **词级折点**：`karaokeBounds` 必须把每个词的折点放在 `word.t1` 与词右边界，禁止放回 `word.t0`（会整行提前一个词填满）；词偏按歌曲 key 存入 `lyricOffsets`，0.5 秒步进、±10 秒封顶，正值让歌词提前。
 - **测试与隐私**：测试夹具只用原创占位歌词；不提交真实歌词、Spotify 令牌、用户配置；`dist/`、`release/`、`node_modules/`、`.tmp/` 不入库。
 - **性能**：主循环只在“播放中且窗口可见”时运行；渐变/慢动效 30fps，粒子 60fps；避免透明窗口内的常驻 SVG 动画。
 
 ## 6. 变更完成标准（DoD）
 
 - [ ] `npm run build` 成功
-- [ ] `npm test`：121/121 通过（新增行为补测试）
+- [ ] `npm test`：125/125 通过（新增行为补测试）
 - [ ] UI/交互变更：用 `--demo --shot` 或实际窗口截图目检，至少覆盖紧凑态与纵向队列态
 - [ ] `docs/WORKLOG.md` 已更新
 - [ ] README 中涉及的功能描述/数量/测试数已同步

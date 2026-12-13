@@ -688,6 +688,7 @@ body {
   border-radius: 4px; background: transparent; cursor: pointer;
 }
 #toolbar input[type="range"] { width: 48px; cursor: pointer; }
+#lyricOffsetVal { min-width: 46px; color: rgba(255, 255, 255, 0.72); font-size: 10px; font-variant-numeric: tabular-nums; }
 #size { flex: 0 0 auto; white-space: nowrap; color: rgba(255, 255, 255, 0.65); font-variant-numeric: tabular-nums; }
 #toolbar button {
   flex: 0 0 auto;

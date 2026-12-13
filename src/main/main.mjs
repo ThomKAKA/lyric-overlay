@@ -22,7 +22,7 @@ const UA = 'LyricOverlay/0.1.0 (https://github.com/ThomKAKA/lyric-overlay)';
 
 // ---------- 配置持久化 ----------
 const CONFIG = path.join(DATA, 'config.json');
-const DEFAULTS = { color: '', boxColor: '', radius: 22, textOpacity: 1, bgOpacity: 1, fontSize: 44, theme: DEFAULT_THEME, effect: 'flow', showFrame: true, mode: 'locked', x: null, y: null, w: 1100, h: 220, spotifyClientId: '', spotifyAuth: '' };
+const DEFAULTS = { color: '', boxColor: '', radius: 22, textOpacity: 1, bgOpacity: 1, fontSize: 44, theme: DEFAULT_THEME, effect: 'flow', showFrame: true, mode: 'locked', x: null, y: null, w: 1100, h: 220, spotifyClientId: '', spotifyAuth: '', lyricOffsets: {} };
 let cfg = { ...DEFAULTS };
 try {
   const raw = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
@@ -44,6 +44,7 @@ try {
 // 动效与主题联动：专属动效只在所属主题下有效（旧配置全是通用动效，不受影响）。
 cfg.theme = getTheme(cfg.theme).id;
 cfg.effect = normalizeFxFor(cfg.effect, cfg.theme);
+if (!cfg.lyricOffsets || typeof cfg.lyricOffsets !== 'object' || Array.isArray(cfg.lyricOffsets)) cfg.lyricOffsets = {};
 
 const clampNum = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 function saveConfig(patch = {}) {
@@ -429,6 +430,7 @@ ipcMain.handle('overlay:get-settings', () => {
     effect: normalizeFxFor(cfg.effect, theme),
     showFrame: cfg.showFrame,
     mode: currentMode,
+    lyricOffsets: cfg.lyricOffsets || {},
     spotifyClientId: cfg.spotifyClientId || '',
     spotifyConnected: !!spotify?.connected,
   };
@@ -444,10 +446,19 @@ ipcMain.on('overlay:set-settings', (_e, patch) => {
   else if (typeof patch.theme === 'string') {
     const fx = normalizeFxFor(cfg.effect, themeId);
     if (fx !== cfg.effect) next.effect = fx;
-  }  if (Number.isFinite(patch.radius)) next.radius = clampNum(Number(patch.radius), 0, 44);
+  }
+  if (Number.isFinite(patch.radius)) next.radius = clampNum(Number(patch.radius), 0, 44);
   if (Number.isFinite(patch.textOpacity)) next.textOpacity = clampNum(Number(patch.textOpacity), 0.1, 1);
   if (Number.isFinite(patch.bgOpacity)) next.bgOpacity = clampNum(Number(patch.bgOpacity), 0, 1);
   if (Number.isFinite(patch.fontSize)) next.fontSize = clampNum(Number(patch.fontSize), 24, 72);
+  if (patch.lyricOffsets && typeof patch.lyricOffsets === 'object' && !Array.isArray(patch.lyricOffsets)) {
+    const entries = Object.entries(patch.lyricOffsets)
+      .filter(([k, v]) => typeof k === 'string' && k.length > 0 && k.length <= 200 && Number.isFinite(Number(v)))
+      .map(([k, v]) => [k, clampNum(Math.round(Number(v) / 500) * 500, -10000, 10000)])
+      .filter(([, v]) => v !== 0)
+      .slice(-300);
+    next.lyricOffsets = Object.fromEntries(entries);
+  }
   if (typeof patch.showFrame === 'boolean') next.showFrame = patch.showFrame;
   if (Object.keys(next).length) saveConfig(next);
 });
