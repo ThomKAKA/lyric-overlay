@@ -530,36 +530,50 @@ ipcMain.on('overlay:mute', (_e, muted) => {
 });
 
 // 无边框窗口自行拖动：渲染层按屏幕坐标增量下发，主进程夹进当前工作区。
+// 尺寸锚定在按下时的值：透明窗口在分数缩放下 setBounds 取整会让宽高逐帧膨胀。
+let moveSize = null;
+ipcMain.on('overlay:move-start', () => {
+  if (!alive()) return;
+  const b = win.getBounds();
+  moveSize = { width: b.width, height: b.height };
+});
 ipcMain.on('overlay:move', (_e, d) => {
   if (!alive() || !d) return;
   const b = win.getBounds();
   const dx = clampNum(Math.round(Number(d.dx) || 0), -400, 400);
   const dy = clampNum(Math.round(Number(d.dy) || 0), -400, 400);
   const wa = screen.getDisplayMatching(b).workArea;
-  const x = clampNum(b.x + dx, wa.x, Math.max(wa.x, wa.x + wa.width - b.width));
-  const y = clampNum(b.y + dy, wa.y, Math.max(wa.y, wa.y + wa.height - b.height));
-  win.setPosition(x, y);
+  const width = moveSize?.width ?? b.width;
+  const height = moveSize?.height ?? b.height;
+  const x = clampNum(b.x + dx, wa.x, Math.max(wa.x, wa.x + wa.width - width));
+  const y = clampNum(b.y + dy, wa.y, Math.max(wa.y, wa.y + wa.height - height));
+  win.setBounds({ x, y, width, height });
 });
-ipcMain.on('overlay:move-end', () => persistBounds());
+ipcMain.on('overlay:move-end', () => {
+  moveSize = null;
+  persistBounds();
+});
 
-// 左下角缩放：以按下时的窗口边界为基准，同时改 x/y/w/h。
-let blStart = null;
-ipcMain.on('overlay:resize-bl-start', () => {
-  if (alive()) blStart = win.getBounds();
+// 右下角缩放：固定左上角，仅改宽高；句柄在卡片内，跟随卡片移动。
+let brStart = null;
+ipcMain.on('overlay:resize-br-start', () => {
+  if (alive()) brStart = win.getBounds();
 });
-ipcMain.on('overlay:resize-bl', (_e, d) => {
-  if (!alive() || !blStart || !d) return;
+ipcMain.on('overlay:resize-br', (_e, d) => {
+  if (!alive() || !brStart || !d) return;
   const dx = clampNum(Math.round(Number(d.dx) || 0), -6000, 6000);
   const dy = clampNum(Math.round(Number(d.dy) || 0), -6000, 6000);
-  const wa = screen.getDisplayMatching(blStart).workArea;
-  const h = clampNum(blStart.height + dy, MIN_H, wa.height);
-  const w = clampNum(blStart.width - dx, minWidthFor(h), wa.width);
-  const x = clampNum(blStart.x + (blStart.width - w), wa.x, wa.x + wa.width - w);
-  const y = clampNum(blStart.y, wa.y, wa.y + wa.height - h);
+  const wa = screen.getDisplayMatching(brStart).workArea;
+  const maxH = wa.y + wa.height - brStart.y;
+  const maxW = wa.x + wa.width - brStart.x;
+  const h = clampNum(brStart.height + dy, MIN_H, Math.max(MIN_H, maxH));
+  const w = clampNum(brStart.width + dx, minWidthFor(h), Math.max(minWidthFor(h), maxW));
+  const x = clampNum(brStart.x, wa.x, wa.x + wa.width - w);
+  const y = clampNum(brStart.y, wa.y, wa.y + wa.height - h);
   win.setBounds({ x, y, width: w, height: h });
 });
-ipcMain.on('overlay:resize-bl-end', () => {
-  blStart = null;
+ipcMain.on('overlay:resize-br-end', () => {
+  brStart = null;
   persistBounds();
 });
 ipcMain.on('overlay:hover', (_e, hover) => {

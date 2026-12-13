@@ -32,10 +32,11 @@ interface OverlayApi {
   setMuted(muted: boolean): void;
   seek(positionMs: number): void;
   moveWindow(dx: number, dy: number): void;
+  startMove(): void;
   endMove(): void;
-  startResizeBL(): void;
-  resizeBL(dx: number, dy: number): void;
-  endResizeBL(): void;
+  startResizeBR(): void;
+  resizeBR(dx: number, dy: number): void;
+  endResizeBR(): void;
   setHover(hover: boolean): void;
   onSpotify(cb: (s: SpotifyUiState) => void): void;
   spotifyStatus(): Promise<{ connected: boolean; clientId: string; redirectUri: string; state: SpotifyUiState | null }>;
@@ -54,6 +55,7 @@ declare global { interface Window { overlay: OverlayApi } }
 const api = window.overlay;
 const root = document.getElementById('root')!;
 const card = document.getElementById('card')!;
+const stageEl = document.getElementById('stage')!;
 const lineEl = document.getElementById('line')!;
 const dim = document.getElementById('dim')!;
 const fill = document.getElementById('fill')!;
@@ -554,7 +556,7 @@ function applyLayout() {
   queueEl.hidden = !l.tall;
   if (mini) root.classList.remove('top-near');
   bb8El.title = mini
-    ? '播放 / 暂停；拖动 BB-8 移动，拖左下角放大'
+    ? '播放 / 暂停；拖动 BB-8 移动，拖右下角放大'
     : '播放 / 暂停（Ctrl+Alt+空格）';
   fx.setActive(!overlayHidden && !mini);
   if (l.tall) renderQueue();
@@ -685,7 +687,7 @@ frameBtn.addEventListener('click', () => {
 doneEl.addEventListener('click', () => api.setMode('locked'));
 hideEl.addEventListener('click', () => api.hide());
 
-// ---------- 锁定态交互热区：BB8、控制条、顶部拖动、左下缩放 ----------
+// ---------- 锁定态交互热区：BB8、控制条、顶部拖动、右下缩放 ----------
 let interactive = false;
 function setInteractive(on: boolean) {
   if (on === interactive) return;
@@ -809,6 +811,7 @@ function beginDrag(e: PointerEvent, mode: 'bb8' | 'top', el: HTMLElement) {
   if (e.button !== 0) return;
   setInteractive(true);
   dragging = true;
+  api.startMove();
   drag = {
     mode, id: e.pointerId,
     sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY,
@@ -858,12 +861,24 @@ for (const [el, mode] of [[bb8El, 'bb8'], [dragTopEl, 'top']] as const) {
   el.addEventListener('pointercancel', endDrag);
 }
 
-// ---------- 左下角缩放：同时改变位置与尺寸 ----------
+// 编辑态用自定义拖动代替 -webkit-app-region：原生拖拽区会吞掉卡片内所有指针事件，
+// 导致右下角缩放和控制条失效。
+stageEl.addEventListener('pointerdown', (e) => {
+  if (!root.classList.contains('edit')) return;
+  const t = e.target as Element | null;
+  if (t?.closest('#bar, #resize, #controls, #queue, button, input, select, a')) return;
+  beginDrag(e, 'top', stageEl);
+});
+stageEl.addEventListener('pointermove', moveDrag);
+stageEl.addEventListener('pointerup', endDrag);
+stageEl.addEventListener('pointercancel', endDrag);
+
+// ---------- 右下角缩放：保持左上角不动，仅改变宽高 ----------
 let rszSX = 0, rszSY = 0, rszX = 0, rszY = 0, rszRaf = 0;
 
 function flushResize() {
   rszRaf = 0;
-  api.resizeBL(rszX, rszY);
+  api.resizeBR(rszX, rszY);
 }
 
 resizeEl.addEventListener('pointerdown', (e) => {
@@ -871,7 +886,7 @@ resizeEl.addEventListener('pointerdown', (e) => {
   resizing = true;
   setInteractive(true);
   rszSX = e.screenX; rszSY = e.screenY; rszX = 0; rszY = 0;
-  api.startResizeBL();
+  api.startResizeBR();
   resizeEl.setPointerCapture(e.pointerId);
   e.preventDefault();
 });
@@ -887,9 +902,9 @@ const endResize = (e: PointerEvent) => {
   if (rszRaf) {
     cancelAnimationFrame(rszRaf);
     rszRaf = 0;
-    api.resizeBL(rszX, rszY);
+    api.resizeBR(rszX, rszY);
   }
-  api.endResizeBL();
+  api.endResizeBR();
   try { resizeEl.releasePointerCapture(e.pointerId); } catch {}
 };
 resizeEl.addEventListener('pointerup', endResize);
