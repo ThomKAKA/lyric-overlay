@@ -47,14 +47,16 @@ function saveConfig(patch = {}) {
   cfg = { ...cfg, ...patch };
   try { fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2)); } catch (e) { log(`[config] save failed ${e?.message ?? e}`); }
 }
-// 把 bounds 夹进当前显示器工作区，尺寸下限 400×90，避免存坏值后窗口消失。
+// 把 bounds 夹进当前显示器工作区，尺寸下限 260×68，避免存坏值后窗口消失。
+const MIN_W = 260;
+const MIN_H = 68;
 function clampBounds(b) {
-  const wantW = clampNum(Math.round(b.w ?? DEFAULTS.w), 400, 12000);
-  const wantH = clampNum(Math.round(b.h ?? DEFAULTS.h), 90, 12000);
+  const wantW = clampNum(Math.round(b.w ?? DEFAULTS.w), MIN_W, 12000);
+  const wantH = clampNum(Math.round(b.h ?? DEFAULTS.h), MIN_H, 12000);
   const probe = { x: Number.isFinite(b.x) ? b.x : 0, y: Number.isFinite(b.y) ? b.y : 0, width: wantW, height: wantH };
   const wa = screen.getDisplayMatching(probe).workArea;
-  const w = clampNum(wantW, 400, wa.width);
-  const h = clampNum(wantH, 90, wa.height);
+  const w = clampNum(wantW, MIN_W, wa.width);
+  const h = clampNum(wantH, MIN_H, wa.height);
   let x = Number.isFinite(b.x) ? Math.round(b.x) : Math.round(wa.x + (wa.width - w) / 2);
   let y = Number.isFinite(b.y) ? Math.round(b.y) : Math.round(wa.y + wa.height - h - 60);
   x = clampNum(x, wa.x, wa.x + wa.width - w);
@@ -445,10 +447,10 @@ ipcMain.on('overlay:set-mode', (_e, mode) => {
 ipcMain.on('overlay:resize', (_e, size) => {
   if (!alive() || !size) return;
   const b = win.getBounds();
-  const w = clampNum(Math.round(Number(size.w) || b.width), 400, 12000);
-  const h = clampNum(Math.round(Number(size.h) || b.height), 90, 12000);
+  const w = clampNum(Math.round(Number(size.w) || b.width), MIN_W, 12000);
+  const h = clampNum(Math.round(Number(size.h) || b.height), MIN_H, 12000);
   const wa = screen.getDisplayMatching({ x: b.x, y: b.y, width: w, height: h }).workArea;
-  win.setSize(clampNum(w, 400, wa.width), clampNum(h, 90, wa.height));
+  win.setSize(clampNum(w, MIN_W, wa.width), clampNum(h, MIN_H, wa.height));
 });
 ipcMain.handle('overlay:cover', (_e, q) => fetchCover(q));
 ipcMain.on('overlay:play-pause', () => playPause());
@@ -529,8 +531,8 @@ ipcMain.on('overlay:resize-bl', (_e, d) => {
   const dx = clampNum(Math.round(Number(d.dx) || 0), -6000, 6000);
   const dy = clampNum(Math.round(Number(d.dy) || 0), -6000, 6000);
   const wa = screen.getDisplayMatching(blStart).workArea;
-  const w = clampNum(blStart.width - dx, 400, wa.width);
-  const h = clampNum(blStart.height + dy, 90, wa.height);
+  const w = clampNum(blStart.width - dx, MIN_W, wa.width);
+  const h = clampNum(blStart.height + dy, MIN_H, wa.height);
   const x = clampNum(blStart.x + (blStart.width - w), wa.x, wa.x + wa.width - w);
   const y = clampNum(blStart.y, wa.y, wa.y + wa.height - h);
   win.setBounds({ x, y, width: w, height: h });

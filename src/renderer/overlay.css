@@ -554,6 +554,19 @@ body {
 #root.compact #controls { gap: 14px; height: 24px; opacity: 0.4; }
 #root.compact.interactive #controls { opacity: 1; }
 
+/* 极小窗：压缩留白、BB-8 与控制条，保证 260×68 仍完整可见。 */
+@media (max-width: 399px), (max-height: 109px) {
+  #stage { padding: 0 10px; }
+  #card { padding: 4px 12px; }
+  #bbcol { flex-basis: 32px; }
+  #bb8 { width: 30px; height: 33px; }
+  #controls { height: 22px; margin-top: 0; padding: 0 6px; gap: 8px; }
+  .ctrl { width: 22px; height: 22px; padding: 2px; }
+  .ctrl svg { width: 15px; height: 15px; }
+  #bar { left: 12px; right: 12px; bottom: 4px; }
+  #resize { width: 16px; height: 16px; }
+}
+
 /* 纵向布局让卡片铺满并给队列留出空间 */
 #root.tall #stage { padding: 4px 16px 0; align-items: stretch; }
 #root.tall #card { height: 100%; justify-content: flex-start; }
