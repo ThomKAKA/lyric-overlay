@@ -5,7 +5,7 @@ import { THEMES, getTheme, type Theme } from '../shared/themes.ts';
 import type { LyricDoc, LyricLine } from '../shared/models.ts';
 import { layoutFor } from '../shared/layout.ts';
 import {
-  EMPTY_QUEUE, nextRepeat, repeatLabel,
+  EMPTY_QUEUE, repeatLabel,
   type RepeatState, type SpotifyUiState,
 } from '../shared/spotify.ts';
 
@@ -88,8 +88,7 @@ const nextBtn = document.getElementById('nextBtn') as HTMLButtonElement;
 const volumeWrap = document.getElementById('volumeWrap') as HTMLElement;
 const volumeEl = document.getElementById('volume') as HTMLInputElement;
 const muteBtn = document.getElementById('muteBtn') as HTMLButtonElement;
-const shuffleBtn = document.getElementById('shuffleBtn') as HTMLButtonElement;
-const repeatBtn = document.getElementById('repeatBtn') as HTMLButtonElement;
+const modeBtn = document.getElementById('modeBtn') as HTMLButtonElement;
 const queueEl = document.getElementById('queue') as HTMLElement;
 const queueListEl = document.getElementById('queueList') as HTMLElement;
 const spotifyBtn = document.getElementById('spotifyBtn') as HTMLButtonElement;
@@ -1099,12 +1098,16 @@ function applySpotifyState(s: SpotifyUiState) {
     queue: s.queue ?? spotify.queue ?? EMPTY_QUEUE,
   };
   const on = spotify.connected;
-  shuffleBtn.hidden = !on;
-  repeatBtn.hidden = !on;
-  shuffleBtn.classList.toggle('on', spotify.shuffle);
-  shuffleBtn.dataset.tip = spotify.shuffle ? '随机播放：开' : '随机播放：关';
-  repeatBtn.classList.toggle('on', spotify.repeat !== 'off');
-  repeatBtn.dataset.tip = repeatLabel(spotify.repeat);
+  modeBtn.hidden = !on;
+  const anyMode = spotify.shuffle || spotify.repeat !== 'off';
+  modeBtn.classList.toggle('on', anyMode);
+  modeBtn.dataset.tip = !anyMode
+    ? '随机 + 列表循环：关'
+    : spotify.shuffle && spotify.repeat !== 'off'
+      ? '随机 + 列表循环：开'
+      : spotify.shuffle
+        ? '随机播放：开（列表循环关闭）'
+        : `${repeatLabel(spotify.repeat)}（随机关闭）`;
   spotifyBtn.classList.toggle('connected', on);
   spotifyBtn.title = on ? 'Spotify 已连接（可选）' : '连接 Spotify（可选）';
   updateNextTip();
@@ -1163,16 +1166,20 @@ spotifyDisconnectBtn.addEventListener('click', () => {
   api.spotifyDisconnect();
 });
 
-shuffleBtn.addEventListener('click', async () => {
+// 一个按键同时开关「随机播放 + 列表循环」，任一生效时再点即全部关闭。
+modeBtn.addEventListener('click', async () => {
   if (!spotify.connected) return;
-  const r = await api.spotifyShuffle(!spotify.shuffle);
-  if (!r.ok) showToast(r.premium ? '循环 / 随机需要 Spotify Premium' : (r.error || '切换随机失败'));
-});
-repeatBtn.addEventListener('click', async () => {
-  if (!spotify.connected) return;
-  const next = nextRepeat(spotify.repeat);
-  const r = await api.spotifyRepeat(next);
-  if (!r.ok) showToast(r.premium ? '循环 / 随机需要 Spotify Premium' : (r.error || '切换循环失败'));
+  const active = spotify.shuffle || spotify.repeat !== 'off';
+  modeBtn.disabled = true;
+  try {
+    const [s, r] = active
+      ? await Promise.all([api.spotifyShuffle(false), api.spotifyRepeat('off')])
+      : await Promise.all([api.spotifyShuffle(true), api.spotifyRepeat('context')]);
+    const bad = [s, r].find((x) => !x.ok);
+    if (bad) showToast(bad.premium ? '循环 / 随机需要 Spotify Premium' : (bad.error || '切换播放模式失败'));
+  } finally {
+    modeBtn.disabled = false;
+  }
 });
 
 api.onSpotify(applySpotifyState);
