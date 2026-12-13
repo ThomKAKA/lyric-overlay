@@ -52,6 +52,15 @@ test('恢复播放的首个样本硬吸附，而不是慢慢滑过去', () => {
   assert.equal(c.positionAt(9_000), 18_000);
 });
 
+test('seekTo 立即锚定目标位置并保持播放速率', () => {
+  const c = new PlaybackClock({ skipInitialSamples: 0 });
+  c.ingest(S({ tMs: 1_000, posMs: 10_000 }));
+  c.seekTo(80_000, 2_000);
+  assert.equal(c.positionAt(2_000), 80_000);
+  assert.equal(c.positionAt(3_000), 81_000);
+  assert.equal(c.positionAt(999_000), 200_000);
+});
+
 test('倒退超过阈值立即吸附，倒退永不 slew', () => {
   const c = new PlaybackClock({ skipInitialSamples: 0 });
   c.ingest(S({ tMs: 1_000, posMs: 10_000 }));

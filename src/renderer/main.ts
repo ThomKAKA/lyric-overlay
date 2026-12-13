@@ -30,6 +30,7 @@ interface OverlayApi {
   transport(cmd: 'next' | 'previous'): void;
   setVolume(value: number): void;
   setMuted(muted: boolean): void;
+  seek(positionMs: number): void;
   moveWindow(dx: number, dy: number): void;
   endMove(): void;
   startResizeBL(): void;
@@ -59,6 +60,7 @@ const fill = document.getElementById('fill')!;
 const nextEl = document.getElementById('next')!;
 const barFill = document.getElementById('barFill') as HTMLElement;
 const barEl = document.getElementById('bar')!;
+const barTrackEl = document.getElementById('barTrack') as HTMLElement;
 const barHead = document.getElementById('barHead') as HTMLElement;
 const colorEl = document.getElementById('color') as HTMLInputElement;
 const boxColorEl = document.getElementById('boxColor') as HTMLInputElement;
@@ -249,9 +251,20 @@ let loopOn = false;
 let overlayHidden = false;
 let isPlaying = false;
 
+// 拖动进度条时的预览位置；提交后短暂冻结，等源端的 seek 生效再交给时钟。
+let seekPos: number | null = null;
+let holdPos: number | null = null;
+let holdUntil = 0;
+
+function playbackPos(now: number): number {
+  if (seekPos !== null) return seekPos;
+  if (holdPos !== null && now >= holdUntil) holdPos = null;
+  return clock.positionAt(now);
+}
+
 function renderFrame(now: number) {
   if (!doc || !displayable.length) return;
-  const pos = clock.positionAt(performance.now());
+  const pos = playbackPos(now);
   if (durMs > 0) setProgress(pos / durMs);
 
   const idx = findActive(pos);
@@ -527,7 +540,7 @@ function relayout() {
     measure(spans, currentLine.words, currentLine.t0, currentLine.t1);
   }
   fx.resize();
-  barWidth = barEl.clientWidth;
+  barWidth = barTrackEl.clientWidth;
   updateSize();
 }
 
@@ -689,6 +702,7 @@ const inRect = (el: Element, x: number, y: number, pad = 4) => {
 let dragging = false;
 let resizing = false;
 let volumeActive = false;
+let seekingBar = false;
 
 document.addEventListener('mousemove', (e) => {
   if (root.classList.contains('edit')) return;
@@ -697,9 +711,10 @@ document.addEventListener('mousemove', (e) => {
   bb8El.classList.toggle('hot', bb8Hit);
   const topNear = !mini && e.clientY <= 16 && e.clientX >= 24 && e.clientX <= window.innerWidth - 24;
   root.classList.toggle('top-near', topNear);
-  if (dragging || resizing || volumeActive) return;
+  if (dragging || resizing || volumeActive || seekingBar) return;
   const hot = bb8Hit || topNear ||
     (!mini && inRect(controlsEl, e.clientX, e.clientY)) ||
+    (!mini && inRect(barEl, e.clientX, e.clientY, 2)) ||
     inRect(resizeEl, e.clientX, e.clientY, 8) ||
     (!mini && !queueEl.hidden && inRect(queueEl, e.clientX, e.clientY));
   setInteractive(hot);
@@ -707,7 +722,7 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener('mouseleave', () => {
   root.classList.remove('top-near');
   bb8El.classList.remove('hot');
-  if (!dragging && !resizing && !volumeActive) setInteractive(false);
+  if (!dragging && !resizing && !volumeActive && !seekingBar) setInteractive(false);
 });
 
 let bb8TapTimer: number | null = null;
@@ -727,6 +742,50 @@ bb8El.addEventListener('click', () => {
   api.playPause();
   tapBb8();
 });
+
+// ---------- 进度条拖动 ----------
+function barTarget(e: PointerEvent): number {
+  const r = barTrackEl.getBoundingClientRect();
+  const f = r.width > 0 ? (e.clientX - r.left) / r.width : 0;
+  return Math.min(Math.max(f, 0), 1) * durMs;
+}
+
+barEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !(durMs > 0)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  seekingBar = true;
+  setInteractive(true);
+  try { barEl.setPointerCapture(e.pointerId); } catch {}
+  barEl.classList.add('seeking');
+  seekPos = barTarget(e);
+  setProgress(seekPos / durMs);
+  renderFrame(performance.now());
+});
+
+barEl.addEventListener('pointermove', (e) => {
+  if (!seekingBar) return;
+  seekPos = barTarget(e);
+  renderFrame(performance.now());
+});
+
+function endBarSeek() {
+  if (!seekingBar) return;
+  seekingBar = false;
+  barEl.classList.remove('seeking');
+  const target = seekPos ?? clock.positionAt(performance.now());
+  seekPos = null;
+  const now = performance.now();
+  clock.seekTo(target, now);
+  holdPos = target;
+  holdUntil = now + 800;
+  api.seek(Math.round(target));
+  if (durMs > 0) setProgress(target / durMs);
+  renderFrame(now);
+  if (!loopOn) renderOnce();
+}
+barEl.addEventListener('pointerup', endBarSeek);
+barEl.addEventListener('pointercancel', endBarSeek);
 
 // ---------- 拖动窗口：顶部小标识 / 按住 BB8 ----------
 interface DragState { mode: 'bb8' | 'top'; id: number; sx: number; sy: number; lx: number; ly: number; started: boolean; moved: boolean }
@@ -1054,6 +1113,10 @@ api.onTrack((t) => {
   activeIndex = -2;
   bounds = [];
   durMs = t.durMs;
+  seekPos = null;
+  holdPos = null;
+  seekingBar = false;
+  barEl.classList.remove('seeking');
   lastTrack = t;
   showTitle(t.title);
   report(`track gen=${t.gen} ${t.artist} — ${t.title}`);
@@ -1095,6 +1158,19 @@ api.onTick((t) => {
   bb8El.classList.toggle('paused', st === 'PAUSED' || st === 'STOPPED');
   if (lastStatus && lastStatus !== st && (st === 'PLAYING' || st === 'PAUSED' || st === 'STOPPED')) tapBb8();
   lastStatus = st;
+  if (holdPos !== null) {
+    const now = performance.now();
+    if (now >= holdUntil) holdPos = null;
+    else if (Math.abs(t.posMs - holdPos) > 2_500) {
+      // 源端还没跟上 seek：先忽略位置更新，避免播放头被旧样本拉回。
+      isPlaying = playing;
+      syncLoop();
+      if (!loopOn) renderOnce();
+      return;
+    } else {
+      holdPos = null;
+    }
+  }
   clock.ingest({
     gen: t.gen,
     status: t.status,

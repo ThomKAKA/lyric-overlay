@@ -86,6 +86,9 @@ process.stdin.on('data', (chunk) => {
         client.next();
       } else if (cmd === 'previous') {
         client.previous();
+      } else if (cmd === 'seek') {
+        const ms = Math.max(0, Math.round(Number(msg.positionMs)));
+        if (Number.isFinite(ms)) client.seekMs(ms);
       } else if (cmd === 'volume') {
         const v = Math.min(1, Math.max(0, Number(msg.value)));
         if (Number.isFinite(v)) client.appVolume = v;

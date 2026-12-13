@@ -105,6 +105,15 @@ export class PlaybackClock {
     return p;
   }
 
+  /** 用户拖动进度条后立即锚定目标位置，避免等待下一帧旧样本把播放头拉回。 */
+  seekTo(posMs: number, nowMs: number): void {
+    const p = Math.min(Math.max(posMs, 0), this.#durMs || posMs);
+    this.#anchorPos = p;
+    this.#anchorT = nowMs;
+    this.#floor = -Infinity;
+    this.#ready = true;
+  }
+
   #rawAt(t: number): number {
     return this.#anchorPos + (t - this.#anchorT) * this.#rate;
   }

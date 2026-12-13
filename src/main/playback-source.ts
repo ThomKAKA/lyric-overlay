@@ -5,7 +5,8 @@ import { parseHelperLine, type PlaybackFrame } from '../shared/helper-protocol.t
 
 export type TransportCommand =
   | { cmd: 'toggle' | 'play' | 'pause' | 'next' | 'previous' | 'mute' | 'unmute' }
-  | { cmd: 'volume'; value: number };
+  | { cmd: 'volume'; value: number }
+  | { cmd: 'seek'; positionMs: number };
 
 export interface PlaybackSource {
   readonly id: string;

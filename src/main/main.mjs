@@ -511,6 +511,15 @@ ipcMain.on('spotify:active', (_e, on) => spotify?.setActive(on === true));
 ipcMain.on('overlay:transport', (_e, cmd) => {
   if (cmd === 'next' || cmd === 'previous') transport(cmd);
 });
+ipcMain.on('overlay:seek', (_e, positionMs) => {
+  const ms = Math.max(0, Math.round(Number(positionMs) || 0));
+  if (DEMO) {
+    demoElapsed = Math.min(30_000, ms);
+    demoMark = Date.now();
+    return;
+  }
+  source.send({ cmd: 'seek', positionMs: ms });
+});
 ipcMain.on('overlay:volume', (_e, v) => {
   const n = Number(v);
   if (!Number.isFinite(n)) return;

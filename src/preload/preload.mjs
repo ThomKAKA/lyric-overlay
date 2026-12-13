@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('overlay', {
   getCover: (q) => ipcRenderer.invoke('overlay:cover', q),
   playPause: () => ipcRenderer.send('overlay:play-pause'),
   transport: (cmd) => ipcRenderer.send('overlay:transport', cmd),
+  seek: (positionMs) => ipcRenderer.send('overlay:seek', positionMs),
   setVolume: (value) => ipcRenderer.send('overlay:volume', value),
   setMuted: (muted) => ipcRenderer.send('overlay:mute', muted),
   moveWindow: (dx, dy) => ipcRenderer.send('overlay:move', { dx, dy }),
