@@ -28,9 +28,11 @@ body {
 }
 #root.edit.no-frame { outline: none; }
 
+/* 卡片贴住窗口上沿：窗口位置即可视歌词位置，拖到 y=0 就能贴住屏幕顶部。
+   多余高度全部留给下方（纵向队列展开的方向）。 */
 #stage {
   width: 100%; height: 100%;
-  display: flex; align-items: center; justify-content: center;
+  display: flex; align-items: flex-start; justify-content: center;
   padding: 0 26px;
   cursor: default;
   transition: padding-top 0.24s var(--ease);
@@ -386,20 +388,22 @@ body {
 }
 
 /* ---------- 迷你播放控制 ---------- */
+/* 卡片贴顶后，拖动标识改成压在卡片上沿的凹口：命中区仍有 12px，但视觉只占顶部留白，
+   不会盖住歌词首行（首行从 --card-pad-y≈8px 起）。 */
 #dragTop {
   position: absolute;
   z-index: 4;
-  top: 3px;
+  top: 0;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: center;
   gap: 3px;
-  height: 16px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgba(16, 22, 30, 0.42);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  height: 12px;
+  padding: 3px 14px 0;
+  border-radius: 0 0 999px 999px;
+  background: transparent;
   opacity: 0;
   cursor: grab;
   -webkit-app-region: no-drag;
@@ -408,10 +412,11 @@ body {
 #dragTop i {
   width: 3px; height: 3px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.7);
+  background: color-mix(in srgb, var(--text-base, #fff) 78%, transparent);
 }
-#dragTop:hover { background: rgba(16, 22, 30, 0.62); }
-#root.top-near #dragTop { opacity: 0.78; }
+#dragTop:hover { background: rgba(16, 22, 30, 0.3); }
+#dragTop.dragging { background: rgba(16, 22, 30, 0.38); }
+#root.top-near #dragTop { opacity: 0.9; }
 #root.edit #dragTop { display: none; }
 
 #controls {
@@ -860,7 +865,7 @@ body {
 #root.mini #bar,
 #root.mini #dragTop,
 #root.mini #toast { display: none; }
-#root.mini #stage { padding: 0; }
+#root.mini #stage { padding: 0; align-items: center; }
 #root.mini #body { width: auto; gap: 0; justify-content: center; }
 #root.mini #bbcol { flex: 0 0 auto; }
 #root.mini #bb8 { width: 44px; height: 48px; opacity: 0.94; }

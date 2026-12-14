@@ -48,7 +48,7 @@ npx electron src/main/main.mjs --demo --shot --user-data-dir=".tmp/profile"
 | `src/main/main.mjs` | Electron 主进程：窗口/托盘/快捷键/配置/IPC/缩放通道 |
 | `src/main/playback-helper.cjs` | SMTC 子进程，200ms 状态节拍、seek/音量/切歌 |
 | `src/main/spotify.mjs` | 可选 Spotify Web API（PKCE、队列、循环/随机） |
-| `src/preload/preload.cjs` | 受限 IPC 桥 |
+| `src/preload/preload.mjs` | 受限 IPC 桥（挂在 `window.overlay`） |
 | `src/renderer/main.ts` | 界面逻辑：时钟、卡拉 OK、队列、缩放、设置持久化 |
 | `src/renderer/fx.ts` | Canvas 动效引擎与 26 种动效绘制 |
 | `src/renderer/overlay.css` | 卡片/控制条/队列/编辑态样式与响应式规则 |
@@ -65,6 +65,7 @@ npx electron src/main/main.mjs --demo --shot --user-data-dir=".tmp/profile"
 - **窗口交互**：锁定态点击穿透用 `setIgnoreMouseEvents(true,{forward:true})`，仅在 BB8/控制条/顶部拖动区/缩放句柄/队列上临时恢复；编辑态用自定义 `beginDrag`，不要恢复 `#stage` 的原生 `-webkit-app-region: drag`（会吞掉嵌套控件事件）。
 - **缩放**：右下角句柄固定左上角只改宽高，主进程用拖拽开始时记录的 `moveSize`，防止分数 DPI 下反复 `setBounds` 导致窗口累积膨胀。
 - **布局**：非 mini 窗口最小宽度 300px；mini 为 ≤220×120（最小 72×72，只剩 BB8）；`tall` 为 h≥340 且 h≥0.8w。`compact` = 非 mini 且 (w<620 或 h<150)，不再排除 tall。
+- **卡片贴顶**：`#stage` 非 mini 时 `align-items:flex-start`，卡片上沿即窗口上沿——窗口拖到 `y=0` 歌词就能贴住屏幕顶部，多余窗口高度全部留在卡片下方（纵向队列的展开方向）；mini 仍 `align-items:center` 让 BB8 居中。代价：非队列态（`tallMix=0`）把窗口拉高只增加下方空白，卡片要到 `h≥340 且 h≥0.8w` 才跟着长。`#dragTop` 是压在卡片上沿的 12px 凹口（三个点用 `--text-base` 取色，落在 `--card-pad-y` 留白内，不遮歌词首行），不要改回带底的居中大胶囊。
 - **队列平滑**：队列常驻 flex，高度与透明度只由 `--queue-h`/`--queue-o` 驱动，`applyLayout` 以 `tallMix = clamp(min(h-340, h-0.8w)/60, 0, 1)` 逐帧计算；`fitFont` 同步把可用高度从常态过渡到 `h*0.4` 上限。不要恢复 `display:none` 或 `hidden` 断点切换。
 - **主题/动效**：专属动效必须声明 `ownerTheme` 且只在所属主题下可选；切换主题保持当前动效，非法时回退 `flow`；主进程与 `get-settings`/`set-settings` 都要调用 `normalizeFxFor`。
 - **播放时钟**：seek 后 `seekTo` 硬锚定并短暂忽略旧样本；卡拉 OK 依赖 LRCLIB 词级时间轴，缺词级时按行、纯文本按曲长估算。
