@@ -41,5 +41,5 @@ writeFileSync(
 
 console.log(`\n完成 -> ${DIST}`);
 console.log('双击 LyricOverlay.exe 即可运行。');
-console.log('开机自启：LyricOverlay.exe --install-autostart');
-console.log('取消自启：LyricOverlay.exe --remove-autostart');
+console.log('跟随 Spotify 自动启动：LyricOverlay.exe --install-autostart');
+console.log('取消跟随：LyricOverlay.exe --remove-autostart');

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, nativeImage, Tray, Menu, screen } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, Tray, Menu, screen } from 'electron';
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,16 @@ import { normalizeTrack, clean } from './lrclib/normalize.ts';
 import { dice } from './lrclib/rank.ts';
 import { DEFAULT_THEME, getTheme } from '../shared/themes.ts';
 import { normalizeFxFor } from '../shared/fx.ts';
+import {
+  FOLLOW_TASK_NAME,
+  LAUNCHER_FILE,
+  RUN_KEY,
+  RUN_VALUE,
+  TASK_XML_FILE,
+  planFollowInstall,
+  planFollowUninstall,
+  shouldQuitWithSpotify,
+} from '../shared/autostart.ts';
 import { SpotifyWeb } from './spotify-api.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +32,7 @@ const UA = 'LyricOverlay/0.1.0 (https://github.com/ThomKAKA/lyric-overlay)';
 
 // ---------- 配置持久化 ----------
 const CONFIG = path.join(DATA, 'config.json');
-const DEFAULTS = { color: '', boxColor: '', radius: 22, textOpacity: 1, bgOpacity: 1, fontSize: 44, theme: DEFAULT_THEME, effect: 'flow', showFrame: true, mode: 'locked', x: null, y: null, w: 1100, h: 220, spotifyClientId: '', spotifyAuth: '', lyricOffsets: {} };
+const DEFAULTS = { color: '', boxColor: '', radius: 22, textOpacity: 1, bgOpacity: 1, fontSize: 44, theme: DEFAULT_THEME, effect: 'flow', showFrame: true, mode: 'locked', x: null, y: null, w: 1100, h: 220, spotifyClientId: '', spotifyAuth: '', lyricOffsets: {}, followSpotify: false };
 let cfg = { ...DEFAULTS };
 try {
   const raw = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
@@ -45,6 +55,7 @@ try {
 cfg.theme = getTheme(cfg.theme).id;
 cfg.effect = normalizeFxFor(cfg.effect, cfg.theme);
 if (!cfg.lyricOffsets || typeof cfg.lyricOffsets !== 'object' || Array.isArray(cfg.lyricOffsets)) cfg.lyricOffsets = {};
+cfg.followSpotify = cfg.followSpotify === true;
 
 const clampNum = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 function saveConfig(patch = {}) {
@@ -76,27 +87,40 @@ const log = (m) => { try { fs.appendFileSync(LOG, `${new Date().toISOString()} $
 
 const OFFSET_MS = Number(process.env.LYRICOVERLAY_OFFSET_MS ?? 0);
 
-// 开机自启开关（仅打包后的 exe 生效）：LyricOverlay.exe --install-autostart / --remove-autostart
+// 跟随 Spotify 启动（仅打包后的 exe 生效）：注册一个每 30 秒跑一次性检查脚本的计划任务，
+// Spotify 在跑且悬浮层没跑时才拉起悬浮层；LyricOverlay.exe --install-autostart / --remove-autostart。
+const FOLLOW_PATHS = { launcher: path.join(path.dirname(process.execPath), LAUNCHER_FILE), xml: path.join(DATA, TASK_XML_FILE) };
+const readRunEntry = () => {
+  try { execFileSync('reg', ['query', RUN_KEY, '/v', RUN_VALUE], { windowsHide: true, encoding: 'utf8' }); return true; } catch { return false; }
+};
+const readTaskExists = () => {
+  try { execFileSync('schtasks', ['/query', '/tn', FOLLOW_TASK_NAME], { windowsHide: true, encoding: 'utf8' }); return true; } catch { return false; }
+};
+function applyFollowMode(on) {
+  if (!app.isPackaged) return { ok: false, error: '开发模式不注册计划任务，请在打包后的 exe 上启用' };
+  const status = { taskExists: readTaskExists(), legacyRunEntry: readRunEntry() };
+  const steps = on ? planFollowInstall(FOLLOW_PATHS, status) : planFollowUninstall({ launcher: FOLLOW_PATHS.launcher }, status);
+  try {
+    for (const s of steps) {
+      // schtasks 需要带 BOM 的 UTF-16 任务文件；检查脚本保持纯 ASCII。
+      if (s.kind === 'write') fs.writeFileSync(s.path, s.encoding === 'utf16le' ? String.fromCharCode(0xfeff) + s.content : s.content, s.encoding);
+      else if (s.kind === 'remove') { try { fs.rmSync(s.path, { force: true }); } catch {} }
+      else execFileSync(s.tool, s.args, { windowsHide: true, encoding: 'utf8' });
+    }
+  } catch (e) {
+    const msg = String(e?.message ?? e);
+    log(`[follow] ${on ? '启用' : '关闭'}失败: ${msg}`);
+    return { ok: false, error: msg };
+  }
+  saveConfig({ followSpotify: on });
+  log(`[follow] ${on ? '已注册' : '已注销'} ${FOLLOW_TASK_NAME} task=${status.taskExists} legacyRun=${status.legacyRunEntry}`);
+  return { ok: true };
+}
 if (process.argv.includes('--install-autostart') || process.argv.includes('--remove-autostart')) {
   const install = process.argv.includes('--install-autostart');
-  if (!app.isPackaged) {
-    log('[autostart] 开发模式不写注册表（请在打包后的 exe 上执行）');
-  } else {
-    const exe = process.execPath;
-    const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-    try {
-      if (install) {
-        execFileSync('reg', ['add', key, '/v', 'LyricOverlay', '/t', 'REG_SZ', '/d', `"${exe}"`, '/f'], { windowsHide: true });
-        log(`[autostart] 已写入 HKCU Run -> ${exe}`);
-      } else {
-        execFileSync('reg', ['delete', key, '/v', 'LyricOverlay', '/f'], { windowsHide: true });
-        log('[autostart] 已移除 HKCU Run 条目');
-      }
-    } catch (e) {
-      log(`[autostart] 失败: ${e?.message ?? e}`);
-    }
-  }
-  process.exit(0);
+  const r = applyFollowMode(install);
+  log(`[follow] 命令行${install ? '启用' : '关闭'} ok=${r.ok} ${r.error ?? ''}`);
+  process.exit(r.ok ? 0 : 1);
 }
 
 // 悬浮层即使被遮挡/失焦也必须保持 60fps
@@ -132,8 +156,9 @@ let lastOutcome = null;
 
 const trackKey = (f) => `${f.artist}|${f.title}|${Math.round(f.durMs / 1000)}`;
 
-// 跟随 Spotify：Spotify 不在时隐藏悬浮层，一出现就自动显示。
+// 跟随 Spotify：Spotify 不在时隐藏悬浮层，一出现就自动显示；启用跟随模式时直接退出，不留常驻进程。
 let spotifyRunning = false;
+let spotifyAbsentSince = 0;
 function refreshSpotifyPresence() {
   execFile('tasklist', ['/FI', 'IMAGENAME eq Spotify.exe', '/NH'], { windowsHide: true }, (err, stdout) => {
     if (SHOT_MODE || DEMO) { if (alive() && !win.isVisible()) win.showInactive(); return; }
@@ -142,7 +167,21 @@ function refreshSpotifyPresence() {
       spotifyRunning = running;
       log(`[spotify] running=${running}`);
     }
+    if (running) spotifyAbsentSince = 0;
+    else if (!spotifyAbsentSince) spotifyAbsentSince = Date.now();
     if (!alive()) return;
+    if (shouldQuitWithSpotify({
+      followEnabled: cfg.followSpotify === true,
+      running,
+      mode: currentMode,
+      devMode: false,
+      authPending: !!spotify?.server,
+      absentMs: spotifyAbsentSince ? Date.now() - spotifyAbsentSince : 0,
+    })) {
+      log('[follow] Spotify 已退出，悬浮层随之退出');
+      app.quit();
+      return;
+    }
     // 编辑态始终可见，否则用户在 Spotify 未开时无法调整布局。
     if (running || currentMode === 'edit') { if (!win.isVisible()) showOverlay(); }
     else hideOverlay();
@@ -252,6 +291,17 @@ function refreshTrayMenu() {
       { label: '编辑布局', type: 'checkbox', checked: currentMode === 'edit', click: () => toggleMode() },
       { label: '显示', click: () => showOverlay() },
       { label: '隐藏', click: () => hideOverlay() },
+      {
+        label: '跟随 Spotify 自动启动',
+        type: 'checkbox',
+        checked: cfg.followSpotify === true,
+        click: () => {
+          const on = cfg.followSpotify !== true;
+          const r = applyFollowMode(on);
+          if (!r.ok) dialog.showMessageBox({ type: 'warning', title: '跟随 Spotify 自动启动', message: r.error || '操作失败' });
+          refreshTrayMenu();
+        },
+      },
       { type: 'separator' },
       { label: '退出', click: () => app.quit() },
     ]));
