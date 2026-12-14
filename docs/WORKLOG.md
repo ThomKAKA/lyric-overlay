@@ -1,20 +1,43 @@
 # 工作日志 · Lyric Overlay
 
 > 用途：跨会话交接与上下文压缩前的状态快照。**任何会话开始，先读本文件，再读根目录 `AGENTS.md`**；每完成一次修改（含打包、验证、提交）立刻在顶部追加一段，再进入下一步。
-> 最后更新：2026-12-13（播放模式键改为分段控制，`b370149`）
+> 最后更新：2026-12-14（跟随 Spotify 启停，提交见下方）
 
 ## 当前状态
 
-- 技术栈：Electron 45 + esbuild + Node 原生测试（125 项），Windows x64 / SMTC 播放源。
-- 已交付：逐字卡拉 OK、8 大行星主题 + 经典/自适应主题、11 种通用动效 + 15 种主题专属动效、BB-8 控制、迷你播放器（上一首/静音/音量/分段播放模式/下一首）、进度条拖动跳转、队列点击切歌、右下角缩放、编辑模式、托盘与全局快捷键、按歌曲记忆的词偏。
-- 最近提交：`b370149` 播放模式改为一个分段键，随机与循环独立控制（已推送，远端与本地一致）。
+- 技术栈：Electron 45 + esbuild + Node 原生测试（135 项），Windows x64 / SMTC 播放源。
+- 已交付：逐字卡拉 OK、8 大行星主题 + 经典/自适应主题、11 种通用动效 + 15 种主题专属动效、BB-8 控制、迷你播放器（上一首/静音/音量/分段播放模式/下一首）、进度条拖动跳转、队列点击切歌、右下角缩放、编辑模式、托盘与全局快捷键、按歌曲记忆的词偏、跟随 Spotify 启停（计划任务拉起 + Spotify 退出后自动退出）。
+- 最近提交：本轮「新增跟随 Spotify 启停」（已推送 `origin/main`，与本地 HEAD 一致）。
 - 工作区：干净。
+- 已启用状态：本机打包版已注册计划任务 `LyricOverlayFollowSpotify`，`cfg.followSpotify=true`，悬浮层当前正在运行。
 
 ## 未完成 / 下一步
 
-1. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
-2. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
-3. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
+1. **自动退出分支未实测**：`shouldQuitWithSpotify` 有单元测试，但缺少真机证据——需要用户正常关闭 Spotify（`taskkill /IM Spotify.exe` 只能杀掉子进程，主程序仍在播放），观察悬浮层是否在 15 秒内退出；Spotify 重新打开后应在 ≤30 秒内被计划任务拉起。
+2. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
+3. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
+4. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
+
+## 2026-12-14 跟随 Spotify 启停（计划任务，不常驻）
+
+- 需求演进：先要求「歌词栏跟随 Spotify 自启动」，我给出「常驻隐藏 + 自动显示」方案后被否决——「能不在后台常驻，只和spotify的启动绑定吗？」。Windows 没有「某进程启动时」这种计划任务触发器，只能选择「等待发生在哪里」，最终按用户选定的路线 A 做成计划任务轮询：零常驻 watcher 进程，悬浮层自身也在 Spotify 关闭后退出。
+- 新增 `src/shared/autostart.ts`（纯逻辑，主进程只负责执行）：
+  - `launcherScript()`：一次性检查脚本，顺序为「Spotify 没在跑就 `exit /b 0` → overlay 已在跑就 `exit /b 0` → `start "" "%~dp0LyricOverlay.exe"`」，每 30 秒只跑几十毫秒。
+  - `taskXml()`：隐藏窗口 + `InteractiveToken` + 省略 `Repetition/Duration`（无限重复）+ `MultipleInstancesPolicy=IgnoreNew`；XML 特殊字符转义。
+  - `triggerOffsets()`：**计划任务的最小重复周期是 1 分钟（PT30S 被判超出范围）**，30 秒节奏由两个相位差 30 秒的 `PT60S` 触发器拼成；≥60 秒只用一个触发器。
+  - `planFollowInstall()` / `planFollowUninstall()`：安装为 write(launcher,utf8) → write(xml,utf16le) → `schtasks /create`，若存在遗留的 HKCU Run 开机自启条目则追加 `reg delete` 一并清掉（避免进程常驻）；卸载仅在任务存在时 `schtasks /delete`，但总是删脚本与清遗留条目。
+  - `shouldQuitWithSpotify()`：`followEnabled && !running && absentMs >= 15s` 才退出；编辑态、Spotify 授权途中、开发模式一律不打断。
+- 改 `src/main/main.mjs`：`DEFAULTS` 增加 `followSpotify: false` 并强制布尔归一；`applyFollowMode(on)` 统一装配 `FOLLOW_PATHS`（launcher 与 exe 同目录、XML 落在 `%APPDATA%\lyric-overlay\`）、读状态、按步骤执行、失败弹 `dialog` 提示，仅打包态生效；`--install-autostart` / `--remove-autostart` 改为走同一函数并以退出码反馈结果；`refreshSpotifyPresence`（4 秒节拍）新增 `spotifyAbsentSince` 缺席计时与自动退出分支；托盘菜单在「隐藏」之后新增「跟随 Spotify 自动启动」复选开关。
+- 文档同步：README 新增特性条目、「跟随 Spotify 启停（仅对打包后的 exe 生效）」小节、托盘说明与测试数 125→135；AGENTS 的 §0/§3/§6 改 135，§4 文件地图补 `src/shared/autostart.ts`，§5 新增跟随模式不变量，§8 记录「首次拉起最多等 30 秒」；`scripts/build-portable.mjs` 打包后的提示文案改为「跟随 Spotify 自动启动 / 取消跟随」。
+- 验证：
+  - `npm test` 135/135（新增 `src/test/autostart.spec.ts` 10 项：脚本行序与守卫、UTF-16 声明、双 30 秒相位触发器且断言不出现 `PT30S<`、≥60 秒单触发器与 PT90S、`triggerOffsets(15)='0,15,30,45'`、安装步骤顺序与编码、卸载在有/无任务时的分支、宽限期边界、四种豁免、Spotify 在跑时永不退出）。
+  - `npm run build` 通过（`dist/renderer.js 80.0kb`），便携包重建。
+  - 真机端到端：计划任务确实拉起过 `LyricOverlay.exe`（5 个 Electron 进程），日志 `[spotify] running=true` 且曲目/歌词/封面正常解析；`schtasks /query /v` 核对「要运行的任务」路径、「作为用户运行 cslki」、重复每 1 分钟截止无、两个开始时间 `0:00:00` 与 `0:00:30`。
+  - 可逆性：关闭 → 退出码 0、任务消失、`follow-spotify.cmd` 被删、配置回 false；再启用 → `[follow] 已注册 LyricOverlayFollowSpotify task=false legacyRun=false`，最终按用户意愿保持启用。
+- 踩坑记录：
+  - `encoding="UTF-8"` 的任务 XML 被 schtasks 判为「解析 XML 格式错误 (1,40)::无法切换编码」——必须声明 UTF-16 并以带 BOM 的 UTF-16LE 写盘（`String.fromCharCode(0xfeff) + content`，别在模板字面量里塞肉眼不可见的 BOM 字符）。
+  - Git Bash 会把 `/FI` 之类斜杠参数当路径转换，需要 `MSYS_NO_PATHCONV=1`；控制台 GBK 输出用 `iconv -f GBK -t UTF-8` 读。
+  - `taskkill /IM Spotify.exe`（不带 `/F`）只杀掉了子进程，主程序继续播放并切到下一首，因此无法用它验证自动退出——**不要强杀用户正在播放的 Spotify**。
 
 ## 2026-12-13 播放模式键改为分段控制（`b370149`）
 
