@@ -1,7 +1,7 @@
 # 工作日志 · Lyric Overlay
 
 > 用途：跨会话交接与上下文压缩前的状态快照。**任何会话开始，先读本文件，再读根目录 `AGENTS.md`**；每完成一次修改（含打包、验证、提交）立刻在顶部追加一段，再进入下一步。
-> 最后更新：2026-12-14（歌词卡片改为贴顶）
+> 最后更新：2026-12-18（计划任务改为无控制台启动，消除每 30 秒的终端弹窗）
 
 ## 当前状态
 
@@ -9,16 +9,37 @@
 - 已交付：逐字卡拉 OK、8 大行星主题 + 经典/自适应主题、11 种通用动效 + 15 种主题专属动效、BB-8 控制、迷你播放器（上一首/静音/音量/分段播放模式/下一首）、进度条拖动跳转、队列点击切歌、右下角缩放、编辑模式、托盘与全局快捷键、按歌曲记忆的词偏、跟随 Spotify 启停（计划任务拉起 + Spotify 退出后自动退出）、歌词卡片贴住窗口上沿（可齐平贴屏幕顶）。
 - 最近提交：本轮「歌词卡片贴顶」（已推送 `origin/main`，与本地 HEAD 一致）。
 - 工作区：干净。
-- 已启用状态：本机打包版已注册计划任务 `LyricOverlayFollowSpotify`，`cfg.followSpotify=true`，悬浮层当前正在运行。
+- 已启用状态：本机打包版已注册计划任务 `LyricOverlayFollowSpotify`（动作已改为 `pythonw.exe -B scripts\follow-spotify.pyw`，见 2026-12-18 记录），`cfg.followSpotify=true`；本轮排查时悬浮层未在运行。
 
 ## 未完成 / 下一步
 
-1. **贴顶改动尚未在打包版生效**：源码已提交，但正在运行的 `LyricOverlay.exe` 还是旧渲染层；需要 `npm run build:portable` 覆盖 `release/`（exe 被运行中的进程锁住，要先退出悬浮层）再重启，用户才能看到歌词贴顶。
-2. **可选跟进（等用户决定）**：非队列态把窗口拉高时，多余高度会变成卡片下方的隐形空白，缩放句柄在跨过 `h≥340 且 h≥0.8w` 之前不跟着变长（实测 1103×603 时卡片只到 93px）。若要消除，可在缩放松手时对 `tallMix=0` 的窗口把高度收到卡片自然高度。
-3. **自动退出分支未实测**：`shouldQuitWithSpotify` 有单元测试，但缺少真机证据——需要用户正常关闭 Spotify（`taskkill /IM Spotify.exe` 只能杀掉子进程，主程序仍在播放），观察悬浮层是否在 15 秒内退出；Spotify 重新打开后应在 ≤30 秒内被计划任务拉起。
-4. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
-5. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
-6. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
+1. **弹窗修复只落在本机任务上，生成器仍会写回 cmd**：`src/shared/autostart.ts` 的 `launcherScript()`/`taskXml()` 依旧生成 `follow-spotify.cmd` 作为 `<Command>`，一旦用户关掉再打开 `followSpotify`、重装或重新注册任务，cmd.exe 的控制台窗口就会重新每 30 秒闪一次。需要选定方案后改生成器（三选一：注册时用探测到的 `pythonw.exe` + 生成 `.pyw`；任务动作改为 `LyricOverlay.exe --follow-spotify` 并在主进程极早期判定后退出，无外部依赖但每次空转要起一次 Electron；或维持 cmd 并接受弹窗）。
+2. **贴顶改动尚未在打包版生效**：源码已提交，但正在运行的 `LyricOverlay.exe` 还是旧渲染层；需要 `npm run build:portable` 覆盖 `release/`（exe 被运行中的进程锁住，要先退出悬浮层）再重启，用户才能看到歌词贴顶。
+3. **可选跟进（等用户决定）**：非队列态把窗口拉高时，多余高度会变成卡片下方的隐形空白，缩放句柄在跨过 `h≥340 且 h≥0.8w` 之前不跟着变长（实测 1103×603 时卡片只到 93px）。若要消除，可在缩放松手时对 `tallMix=0` 的窗口把高度收到卡片自然高度。
+4. **自动退出分支未实测**：`shouldQuitWithSpotify` 有单元测试，但缺少真机证据——需要用户正常关闭 Spotify（`taskkill /IM Spotify.exe` 只能杀掉子进程，主程序仍在播放），观察悬浮层是否在 15 秒内退出；Spotify 重新打开后应在 ≤30 秒内被计划任务拉起。
+5. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
+6. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
+7. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
+
+## 2026-12-18 计划任务改为无控制台启动（消除终端弹窗）
+
+- 反馈：「一直有终端窗口弹出，影响使用」+「检查是否有后台进程未关闭」。
+- 定位（`schtasks /query /xml` + `Get-CimInstance Win32_Process`，中文输出需 `iconv -f GBK -t UTF-8`、git bash 里加 `MSYS_NO_PATHCONV=1`）：
+  - 主因是本机计划任务 `LyricOverlayFollowSpotify`：两个相位差 30 秒的 `PT1M` TimeTrigger → 每 30 秒起一次 `follow-spotify.cmd`。cmd.exe 是控制台子系统程序，Task Scheduler 每次触发都要为它新建控制台窗口；XML 里的 `<Hidden>true</Hidden>` 只表示「在任务计划程序界面里隐藏该任务」，不隐藏窗口。实测 Last Run `17:36:31` / Next `17:37:00` / Result `0`，与弹窗节奏一致。
+  - 当时 Spotify 并未运行（只有 SpotifyLauncher），脚本走 `exit /b 0` 立刻退出，但窗口照样闪——纯空转。
+  - Qoder 侧已排除：`qoder_cron` 列表为空，本会话没有常驻后台任务；当前 conhost/cmd/bash 绝大多数属于排查命令自身与其他应用（AMD `AMDRSServ`、Codex/Chrome native host、`npx @playwright/mcp`）。
+  - 另两个非本项目的弹窗源（未改动，等用户决定）：`KaoyanRadar-MySQL-SyncIfChanged` 每 30 分钟用 `python.exe` 执行一次（Last Run `17:30:01`，**Result 2 失败**）、`KaoyanRadar-MySQL-DailyMaintenance` 每天 03:30 用 `powershell.exe`。
+- 方案（用户选定「改造成不弹窗的启动方式」）：新增 [scripts/follow-spotify.pyw](../scripts/follow-spotify.pyw)，用 `CreateToolhelp32Snapshot` 判定 `spotify.exe` / `lyricoverlay.exe` 是否在跑，需要时以 `subprocess.Popen` 拉起 `release\LyricOverlay\LyricOverlay.exe`；任务动作改为 GUI 子系统的 `pythonw.exe`，不分配控制台。保留原 `.cmd` 便于手工执行。
+- 尝试与取舍：`conhost --headless` 在 26300 上会反过来附加控制台，不可用；`wscript`/VBS 在 24H2 起被逐步停用，不采用；`schtasks /change /tr` 会索要账户密码（本任务以 InteractiveToken 注册），改用 `Set-ScheduledTask -Action (New-ScheduledTaskAction -Execute … -Argument …)` 免密成功。
+- 验证（真机端到端，不只看代码）：
+  - 进程枚举：`running_image_names()` 返回 134 个进程，`explorer.exe` 命中、`spotify.exe`/`lyricoverlay.exe` 未命中（符合当时状态）。
+  - 拉起分支：把 `pythonw.exe` 复制成临时 `%TEMP%\fakespot\Spotify.exe` 并运行（GUI 子系统，自身不弹窗），再跑 `.pyw` → `LyricOverlay.exe` 确实被启动；只存在一个实例（main pid 28680，父进程是那次 pythonw；其余为 `--type=gpu-process/utility/renderer` 与它自己的子进程），第二次调用没有重复拉起。测试实例与假 Spotify 已全部结束（`overlay=0 fake=0`），临时目录已删。
+  - 任务侧：改动作后 `schtasks /run` → Last Result `0`，Spotify 未运行时悬浮层没有被误拉起；`conhost` 的父进程里没有任何 `pythonw`，即任务不再分配控制台窗口。
+  - 回读 XML 确认只换了 `Command`/`Arguments`，双触发器（`PT1M` @ `00:00:00` 与 `00:00:30`）、`<Hidden>`、`ExecutionTimeLimit PT5M` 均未变。
+  - `npm test` 135/135。本轮无渲染层/主进程改动，未跑 `npm run build`。
+- 回滚：改动前的任务定义备份在 `.tmp/LyricOverlayFollowSpotify.task.backup.xml`（`.tmp/` 不入库，重装系统或清目录即失效）。恢复命令：`schtasks /change /tn LyricOverlayFollowSpotify /tr "\"D:\Qoder work space\lyric-overlay\release\LyricOverlay\follow-spotify.cmd\""`——但该命令同样会索要密码，可用 `/change /enable` 之外改走 `Set-ScheduledTask` 或 `schtasks /delete` + `/create /xml`。
+- 顺带清掉一个未关闭的后台进程：孤儿 `python.exe` PID 45976（`D:\Codex\...\worktrees\profile-native-facts\tools\task_ui.py`，10:57 启动、父进程已消失、仍监听 `127.0.0.1:3096`），经用户确认后 `Stop-Process` 结束，端口已释放。它不属于本项目。
+- 遗留：见「未完成 / 下一步」第 1 项——生成器 `autostart.ts` 仍写 cmd，重新注册会让弹窗回来。
 
 ## 2026-12-14 歌词卡片改为贴顶（可齐平贴屏幕顶）
 
