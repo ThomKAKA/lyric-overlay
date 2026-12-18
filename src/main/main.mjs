@@ -9,6 +9,7 @@ import { normalizeTrack, clean } from './lrclib/normalize.ts';
 import { dice } from './lrclib/rank.ts';
 import { DEFAULT_THEME, getTheme } from '../shared/themes.ts';
 import { normalizeFxFor } from '../shared/fx.ts';
+import { nextLyricRetry } from '../shared/lyricRetry.ts';
 import {
   FOLLOW_TASK_NAME,
   LAUNCHER_FILE,
@@ -153,6 +154,7 @@ let doc = null;
 let lastTrack = null;
 let lastTick = null;
 let lastOutcome = null;
+let lyricTimer = null;
 
 const trackKey = (f) => `${f.artist}|${f.title}|${Math.round(f.durMs / 1000)}`;
 
@@ -371,6 +373,42 @@ async function fetchCover(q) {
   return out;
 }
 
+/**
+ * 解析一首歌的歌词，失败时按退避重试。
+ *
+ * LRCLIB 的响应时间在本机实测能从 0.8s 跳到 14s 甚至整段超时，而歌词原先只在切歌那一刻解析一次——
+ * 一次网络抖动就会让悬浮层在整个播放期间空着，且和「这首歌本来就没词」显示得一模一样。
+ */
+function startLyricResolve(myGen, q, attempt = 1) {
+  resolveLyrics(q, { userAgent: UA })
+    .then((r) => {
+      if (myGen !== gen) return; // 迟到的旧曲目响应
+      if (r.status === 'ok') {
+        doc = r.doc;
+        if (OFFSET_MS) r.doc.offsetMs = OFFSET_MS;
+        lastOutcome = { kind: 'ok', doc: r.doc };
+        send('lyric:ready', { gen: myGen, doc: r.doc });
+        log(`[lyric] gen=${myGen} ok level=${r.doc.level} lines=${r.doc.lines.length}`);
+        return;
+      }
+      const d = nextLyricRetry(r.reason, attempt);
+      if (d.retry) {
+        lastOutcome = { kind: 'missing', reason: r.reason, willRetry: true };
+        send('lyric:missing', { gen: myGen, reason: r.reason, willRetry: true });
+        log(`[lyric] gen=${myGen} missing ${r.reason} attempt=${attempt} retry in ${d.delayMs}ms`);
+        lyricTimer = setTimeout(() => {
+          lyricTimer = null;
+          startLyricResolve(myGen, q, attempt + 1);
+        }, d.delayMs);
+        return;
+      }
+      lastOutcome = { kind: 'missing', reason: r.reason };
+      send('lyric:missing', { gen: myGen, reason: r.reason });
+      log(`[lyric] gen=${myGen} missing ${r.reason} attempt=${attempt}`);
+    })
+    .catch((e) => log(`[lyric] resolve error ${e?.message ?? e}`));
+}
+
 function wireSource() {
   source.onError((m) => log(`[source] ${m}`));
   source.onFrame((f) => {
@@ -380,28 +418,22 @@ function wireSource() {
       key = k;
       gen++;
       const myGen = gen;
+      if (lyricTimer) {
+        clearTimeout(lyricTimer);
+        lyricTimer = null;
+      }
       doc = null;
       lastOutcome = null;
       lastTrack = { gen, artist: f.artist, title: f.title, album: f.album, durMs: f.durMs };
       send('track:changed', lastTrack);
       log(`[track] gen=${gen} ${f.artist} — ${f.title}`);
-      resolveLyrics(
-        { title: f.title, artist: f.artist, album: f.album, durationMs: f.durMs, trackKey: k },
-        { userAgent: UA },
-      ).then((r) => {
-        if (myGen !== gen) return; // 迟到的旧曲目响应
-        if (r.status === 'ok') {
-          doc = r.doc;
-          if (OFFSET_MS) r.doc.offsetMs = OFFSET_MS;
-          lastOutcome = { kind: 'ok', doc: r.doc };
-          send('lyric:ready', { gen, doc: r.doc });
-          log(`[lyric] gen=${gen} ok level=${r.doc.level} lines=${r.doc.lines.length}`);
-        } else {
-          lastOutcome = { kind: 'missing', reason: r.reason };
-          send('lyric:missing', { gen, reason: r.reason });
-          log(`[lyric] gen=${gen} missing ${r.reason}`);
-        }
-      }).catch((e) => log(`[lyric] resolve error ${e?.message ?? e}`));
+      startLyricResolve(myGen, {
+        title: f.title,
+        artist: f.artist,
+        album: f.album,
+        durationMs: f.durMs,
+        trackKey: k,
+      });
     }
     lastTick = {
       gen, status: f.status, posMs: f.posMs, durMs: f.durMs,
@@ -463,7 +495,7 @@ ipcMain.on('overlay:ready', () => {
   if (lastTrack) send('track:changed', lastTrack);
   if (lastTick) send('playback:tick', lastTick);
   if (lastOutcome?.kind === 'ok') send('lyric:ready', { gen: lastTrack.gen, doc: lastOutcome.doc });
-  if (lastOutcome?.kind === 'missing') send('lyric:missing', { gen: lastTrack.gen, reason: lastOutcome.reason });
+  if (lastOutcome?.kind === 'missing') send('lyric:missing', { gen: lastTrack.gen, reason: lastOutcome.reason, willRetry: !!lastOutcome.willRetry });
   if (spotify?.connected) send('spotify:state', spotify.status);
   log(`[bootstrap] track=${!!lastTrack} tick=${!!lastTick} outcome=${lastOutcome?.kind ?? 'none'}`);
 });

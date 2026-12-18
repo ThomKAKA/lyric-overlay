@@ -19,7 +19,7 @@ interface OverlayApi {
   onTick(cb: (t: Tick) => void): void;
   onTrack(cb: (t: Track) => void): void;
   onLyric(cb: (d: { gen: number; doc: LyricDoc }) => void): void;
-  onMissing(cb: (d: { gen: number; reason: string }) => void): void;
+  onMissing(cb: (d: { gen: number; reason: string; willRetry?: boolean }) => void): void;
   onMode(cb: (d: { mode: 'locked' | 'edit' }) => void): void;
   onVisibility(cb: (d: { visible: boolean }) => void): void;
   getSettings(): Promise<Settings>;
@@ -210,13 +210,14 @@ function renderNext(line: LyricLine | null, animate: boolean) {
   if (line && animate) pulse(nextEl);
 }
 
-function showTitle(title: string) {
+function showTitle(title: string, hint = '') {
   lastTitle = title;
   currentLine = null;
   dim.textContent = '';
   fill.textContent = '';
   const s = document.createElement('span');
-  s.textContent = title ? `♪ ${title}` : '';
+  const label = title ? `♪ ${title}` : '';
+  s.textContent = hint ? (label ? `${label} · ${hint}` : hint) : label;
   dim.appendChild(s);
   fill.appendChild(s.cloneNode(true));
   fill.style.setProperty('--x', '9999px');
@@ -227,7 +228,16 @@ function showTitle(title: string) {
   card.classList.add('title-only');
   setProgress(0);
   fitFont();
-  if (title) pulse(lineEl);
+  if (title || hint) pulse(lineEl);
+}
+
+/** 把「这次为什么没歌词」说清楚：暂时问不到 ≠ 这首歌没词。 */
+function missingHint(reason: string, willRetry: boolean): string {
+  if (willRetry) return '歌词重试中';
+  if (reason === 'network' || reason === 'rate_limited') return '歌词获取失败';
+  if (reason === 'unsynced') return '暂无同步歌词';
+  if (reason === 'parse') return '歌词解析失败';
+  return '暂无歌词';
 }
 
 function setProgress(p: number) {
@@ -1236,12 +1246,12 @@ api.onLyric(({ gen: g, doc: d }) => {
   if (!loopOn) renderOnce();
 });
 
-api.onMissing(({ gen: g, reason }) => {
+api.onMissing(({ gen: g, reason, willRetry }) => {
   if (g !== gen) return;
   doc = null;
   displayable = [];
-  showTitle(lastTitle);
-  report(`lyric missing gen=${g} reason=${reason}`);
+  showTitle(lastTitle, missingHint(reason, willRetry === true));
+  report(`lyric missing gen=${g} reason=${reason}${willRetry ? ' retrying' : ''}`);
 });
 
 let lastStatus = '';

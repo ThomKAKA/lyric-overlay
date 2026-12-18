@@ -9,6 +9,7 @@ export interface LrclibOptions {
   baseUrl?: string;
   minGapMs?: number;
   timeoutMs?: number;
+  searchTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
 }
@@ -39,6 +40,8 @@ const DEFAULTS = {
   baseUrl: 'https://lrclib.net',
   minGapMs: 250,
   timeoutMs: 8000,
+  // 搜索是重查询，实测同一请求可在 0.8s 与 14s 之间跳动；按精确签名的超时判它失败会白丢一次命中。
+  searchTimeoutMs: 15000,
 };
 
 const jitter = (ms: number) => ms + Math.floor(Math.random() * 400);
@@ -60,8 +63,8 @@ export async function resolveLyrics(q: TrackQuery, o: LrclibOptions = {}): Promi
     reqCount++;
   };
 
-  const once = async (url: string): Promise<HttpOutcome> => {
-    const signals = [AbortSignal.timeout(cfg.timeoutMs)];
+  const once = async (url: string, timeoutMs: number): Promise<HttpOutcome> => {
+    const signals = [AbortSignal.timeout(timeoutMs)];
     if (cfg.signal) signals.push(cfg.signal);
     let res: Response;
     try {
@@ -92,7 +95,7 @@ export async function resolveLyrics(q: TrackQuery, o: LrclibOptions = {}): Promi
     }
   };
 
-  const get = async (url: string): Promise<HttpOutcome> => {
+  const get = async (url: string, timeoutMs: number): Promise<HttpOutcome> => {
     let last: HttpOutcome = { kind: 'network' };
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) {
@@ -102,7 +105,7 @@ export async function resolveLyrics(q: TrackQuery, o: LrclibOptions = {}): Promi
             : jitter(400),
         );
       }
-      const r = await once(url);
+      const r = await once(url, timeoutMs);
       if (r.kind === 'ok' || r.kind === 'notfound' || r.kind === 'badpayload') return r;
       last = r;
     }
@@ -131,7 +134,7 @@ export async function resolveLyrics(q: TrackQuery, o: LrclibOptions = {}): Promi
   const p1 = new URLSearchParams({ track_name: n.title, artist_name: n.artist });
   if (q.album) p1.set('album_name', q.album);
   if (durSec) p1.set('duration', String(durSec));
-  const r1 = await get(`${cfg.baseUrl}/api/get?${p1}`);
+  const r1 = await get(`${cfg.baseUrl}/api/get?${p1}`, cfg.timeoutMs);
 
   if (r1.kind === 'rate_limited') return missing('rate_limited');
   if (r1.kind === 'network') return missing('network');
@@ -152,7 +155,7 @@ export async function resolveLyrics(q: TrackQuery, o: LrclibOptions = {}): Promi
     { cands: Candidate[] } | { failure: MissingReason }
   > => {
     const p = new URLSearchParams({ track_name: title, artist_name: artist });
-    const r = await get(`${cfg.baseUrl}/api/search?${p}`);
+    const r = await get(`${cfg.baseUrl}/api/search?${p}`, cfg.searchTimeoutMs);
     if (r.kind === 'ok' && Array.isArray(r.data)) return { cands: r.data as Candidate[] };
     if (r.kind === 'rate_limited') return { failure: 'rate_limited' };
     if (r.kind === 'notfound') return { cands: [] };

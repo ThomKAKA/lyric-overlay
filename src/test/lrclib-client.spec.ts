@@ -260,3 +260,55 @@ test('纯文本 estimated：搜索无真实时间轴时兜底返回 estimated �
   assert.equal(r.status === 'ok' && r.doc.level, 'estimated');
   assert.equal(r.status === 'ok' && r.doc.lines.length, 2);
 });
+
+/* ---- 超时分层：/api/get 与 /api/search 的耗时量级不同，必须分开判 ---- */
+
+/** 用真实计时器模拟慢响应，并真正响应 AbortSignal，否则超时形同虚设。 */
+function slowStub(delays: { get?: number; search?: number }, searchBody: string) {
+  return (async (url: unknown, init?: RequestInit) => {
+    const isSearch = String(url).includes('/api/search');
+    const ms = (isSearch ? delays.search : delays.get) ?? 0;
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(resolve, ms);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(t);
+        reject(new DOMException('This operation was aborted', 'AbortError'));
+      });
+    });
+    return new Response(isSearch ? searchBody : '{"statusCode":404}', {
+      status: isSearch ? 200 : 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+}
+
+const searchHit = JSON.stringify([rec({ id: 5, lyricsfile: yamlLine('慢搜索也命中', 500, 900) })]);
+const splitTimeouts = { timeoutMs: 300, searchTimeoutMs: 5_000, minGapMs: 0, userAgent: UA };
+
+test('搜索比精确签名的超时更慢时仍应命中（LRCLIB /api/search 实测可在 0.8s~14s 之间跳）', async () => {
+  const r = await resolveLyrics(Q, {
+    ...splitTimeouts,
+    fetchImpl: slowStub({ get: 0, search: 900 }, searchHit),
+  });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.status === 'ok' && r.doc.lines[0].text, '慢搜索也命中');
+});
+
+test('搜索超过自己的 searchTimeoutMs 才判失败（超时确实生效，不是没设限）', async () => {
+  const r = await resolveLyrics(Q, {
+    ...splitTimeouts,
+    searchTimeoutMs: 400,
+    fetchImpl: slowStub({ get: 0, search: 900 }, searchHit),
+  });
+  assert.equal(r.status, 'missing');
+  assert.equal(r.status === 'missing' && r.reason, 'network');
+});
+
+test('/api/get 仍用较短的 timeoutMs，不被搜索的放宽拖累', async () => {
+  const r = await resolveLyrics(Q, {
+    ...splitTimeouts,
+    fetchImpl: slowStub({ get: 900, search: 0 }, searchHit),
+  });
+  assert.equal(r.status, 'missing');
+  assert.equal(r.status === 'missing' && r.reason, 'network');
+});

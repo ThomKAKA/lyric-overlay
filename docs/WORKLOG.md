@@ -1,25 +1,53 @@
 # 工作日志 · Lyric Overlay
 
 > 用途：跨会话交接与上下文压缩前的状态快照。**任何会话开始，先读本文件，再读根目录 `AGENTS.md`**；每完成一次修改（含打包、验证、提交）立刻在顶部追加一段，再进入下一步。
-> 最后更新：2026-12-18（计划任务改为无控制台启动，消除每 30 秒的终端弹窗）
+> 最后更新：2026-12-19（歌词取不到：超时分层 + 退避重试 + 界面区分状态）
 
 ## 当前状态
 
-- 技术栈：Electron 45 + esbuild + Node 原生测试（135 项），Windows x64 / SMTC 播放源。
-- 已交付：逐字卡拉 OK、8 大行星主题 + 经典/自适应主题、11 种通用动效 + 15 种主题专属动效、BB-8 控制、迷你播放器（上一首/静音/音量/分段播放模式/下一首）、进度条拖动跳转、队列点击切歌、右下角缩放、编辑模式、托盘与全局快捷键、按歌曲记忆的词偏、跟随 Spotify 启停（计划任务拉起 + Spotify 退出后自动退出）、歌词卡片贴住窗口上沿（可齐平贴屏幕顶）。
-- 最近提交：`计划任务改用 pythonw 无控制台启动` 与首条日志更新已推送 `origin/main`（`961576d`）；**「三个弹窗计划任务全部禁用收口」这条日志（`05d55f0`）尚未推送**——2026-12-18 晚本机 github.com:443 不可达且 `127.0.0.1:7890` 代理未在监听，`git push` 直连与走代理都失败。恢复网络后先 `git ls-remote origin refs/heads/main` 核对，再 `git push origin main`。
-- 工作区：干净。
-- 已启用状态：本机打包版计划任务 `LyricOverlayFollowSpotify` **已禁用**（用户要求「全部退出」，见 2026-12-18 记录末段），`cfg.followSpotify` 仍为 true；悬浮层不再自动拉起，需手动启动 `release\LyricOverlay\LyricOverlay.exe`。
+- 技术栈：Electron 45 + esbuild + Node 原生测试（144 项），Windows x64 / SMTC 播放源。
+- 已交付：逐字卡拉 OK、8 大行星主题 + 经典/自适应主题、11 种通用动效 + 15 种主题专属动效、BB-8 控制、迷你播放器（上一首/静音/音量/分段播放模式/下一首）、进度条拖动跳转、队列点击切歌、右下角缩放、编辑模式、托盘与全局快捷键、按歌曲记忆的词偏、跟随 Spotify 启停（计划任务拉起 + Spotify 退出后自动退出）、歌词卡片贴住窗口上沿（可齐平贴屏幕顶）、歌词网络失败退避重试与状态区分提示。
+- 最近提交：本地 HEAD `ebf26f9`；`origin/main` 停在 `961576d`——`05d55f0`、`ebf26f9` 与本轮歌词韧性改动**一起待推送**（github.com 直连 `Recv failure: Connection was reset`，需走 `127.0.0.1:7890` 代理）。
+- 工作区：本轮改动未提交（`src/main/main.mjs`、`src/main/lrclib/client.ts`、`src/shared/lyricRetry.ts`(新)、`src/renderer/main.ts`、两个 spec、README/AGENTS/WORKLOG）。
+- 已启用状态：本机打包版 `release\LyricOverlay\LyricOverlay.exe` 已用本轮源码重新打包并重启，日志里能看到重试节拍（`missing network attempt=1 retry in 3000ms` → `ok level=word`）；计划任务 `LyricOverlayFollowSpotify` **仍是禁用**（用户要求「全部退出」），`cfg.followSpotify` 仍为 true，悬浮层需手动启动。
 
 ## 未完成 / 下一步
 
-1. **生成器仍会写回 cmd（暂搁）**：本机任务已禁用，所以短期不会复现弹窗；但 `src/shared/autostart.ts` 的 `launcherScript()`/`taskXml()` 依旧生成 `follow-spotify.cmd` 作为 `<Command>`，一旦重新启用后用户再开关 `followSpotify`、重装或重新注册，cmd.exe 的控制台窗口就会重新每 30 秒闪一次。届时三选一：注册时用探测到的 `pythonw.exe` + 生成 `.pyw`；任务动作改为 `LyricOverlay.exe --follow-spotify` 并在主进程极早期判定后退出（无外部依赖，但每次空转要起一次 Electron）；或维持 cmd 并接受弹窗。
-2. **贴顶改动尚未在打包版生效**：源码已提交，但正在运行的 `LyricOverlay.exe` 还是旧渲染层；需要 `npm run build:portable` 覆盖 `release/`（exe 被运行中的进程锁住，要先退出悬浮层）再重启，用户才能看到歌词贴顶。
-3. **可选跟进（等用户决定）**：非队列态把窗口拉高时，多余高度会变成卡片下方的隐形空白，缩放句柄在跨过 `h≥340 且 h≥0.8w` 之前不跟着变长（实测 1103×603 时卡片只到 93px）。若要消除，可在缩放松手时对 `tallMix=0` 的窗口把高度收到卡片自然高度。
-4. **自动退出分支未实测**：`shouldQuitWithSpotify` 有单元测试，但缺少真机证据——需要用户正常关闭 Spotify（`taskkill /IM Spotify.exe` 只能杀掉子进程，主程序仍在播放），观察悬浮层是否在 15 秒内退出；Spotify 重新打开后应在 ≤30 秒内被计划任务拉起。
-5. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
-6. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
-7. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
+1. **推送积压**：`05d55f0`、`ebf26f9` 与本轮歌词韧性提交都还在本地。github 直连被重置，先 `git ls-remote origin refs/heads/main` 核对，再用 `HTTPS_PROXY/HTTP_PROXY=http://127.0.0.1:7890` 推送。
+2. **新提示文案未目检**：「歌词重试中 / 歌词获取失败 / 暂无同步歌词 / 暂无歌词」只由日志 `[r] lyric missing gen=1 reason=network retrying` 证明渲染层收到了 `willRetry`，没有截到图（验证时段里播的歌都有词）。要补图需换一首 LRCLIB 无收录的歌，或直接 `--demo` 断网跑一次。
+3. **生成器仍会写回 cmd（暂搁）**：本机任务已禁用，所以短期不会复现弹窗；但 `src/shared/autostart.ts` 的 `launcherScript()`/`taskXml()` 依旧生成 `follow-spotify.cmd` 作为 `<Command>`，一旦重新启用后用户再开关 `followSpotify`、重装或重新注册，cmd.exe 的控制台窗口就会重新每 30 秒闪一次。届时三选一：注册时用探测到的 `pythonw.exe` + 生成 `.pyw`；任务动作改为 `LyricOverlay.exe --follow-spotify` 并在主进程极早期判定后退出（无外部依赖，但每次空转要起一次 Electron）；或维持 cmd 并接受弹窗。
+4. **可选跟进（等用户决定）**：非队列态把窗口拉高时，多余高度会变成卡片下方的隐形空白，缩放句柄在跨过 `h≥340 且 h≥0.8w` 之前不跟着变长（实测 1103×603 时卡片只到 93px）。若要消除，可在缩放松手时对 `tallMix=0` 的窗口把高度收到卡片自然高度。
+5. **自动退出分支未实测**：`shouldQuitWithSpotify` 有单元测试，但缺少真机证据——需要用户正常关闭 Spotify（`taskkill /IM Spotify.exe` 只能杀掉子进程，主程序仍在播放），观察悬浮层是否在 15 秒内退出；Spotify 重新打开后应在 ≤30 秒内被计划任务拉起。（当前任务是禁用状态，这条要等重新启用后再验。）
+6. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
+7. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
+8. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
+
+## 2026-12-19 歌词取不到：超时分层 + 退避重试 + 界面区分状态
+
+- 反馈：「无法显示歌词了，请修复。」
+- 结论先说：**悬浮层没有坏**。两个独立事实叠在一起，看起来像坏了。
+  1. 当时在播的歌（许飞 — 那年夏天）在 LRCLIB **确实 0 候选**——直连和走 `127.0.0.1:7890` 代理各查过一次，`/api/get` 与 `/api/search` 都空。卡片显示 `♪ 歌名` 兜底是正确行为。
+  2. 但更早（`16:44Z`）有一次真实失败被永久卡住：`overlay.log` 记 `2026-12-18T16:44:38.092Z [lyric] gen=3 missing network`，时间戳在切歌后 **16.7 秒**——正好是 8s 超时 ×2。歌词原先只在切歌那一刻解析一次，没有重试，于是这一次网络抖动让整首歌期间都是空白。
+  3. `onMissing` 把 `reason` 直接丢掉，所有失败都显示同一句「暂无歌词」——所以「刚才问不到」和「这首歌本来就没词」在界面上长得一模一样，用户只能读成「坏了」。
+- 环境实测（决定了超时怎么切）：LRCLIB `/api/search` 对同一查询的耗时能在 **0.79s ↔ 14.28s** 之间跳，与走不走代理无关；`/api/get` 是精确签名查询，一直是几十毫秒量级。github.com 直连 `Recv failure: Connection was reset`，本机 `127.0.0.1:7890` 可用。
+- 用户选定范围（三项都做，明确不要「手动重取入口」；都只动 lyric 解析链路，不碰布局/主题）：
+  1. **超时分层** — [src/main/lrclib/client.ts](../src/main/lrclib/client.ts)：`LrclibOptions` 增加 `searchTimeoutMs`，默认 `timeoutMs: 8000` / `searchTimeoutMs: 15000`；`once()`/`get()` 接收各自的超时参数，`/api/get` 与 `/api/search` 分别用它。以前共用一个 8s 死线，等于白丢一次合法命中。
+  2. **退避重试** — 新增 [src/shared/lyricRetry.ts](../src/shared/lyricRetry.ts)：`nextLyricRetry(reason, failedAttempts)` 只在 `network` / `rate_limited` 上重试，`3s / 10s / 30s` 三次用完即放弃；`not_found` / `unsynced` / `parse` 一律不重试（重试也不会变出来）。刻意不 import 任何 `src/main` 的东西，避免主进程 ↔ shared 成环。主进程侧把原来内联的 promise 链抽成 `startLyricResolve(myGen, q, attempt)`（[src/main/main.mjs](../src/main/main.mjs)），切歌分支里 `clearTimeout(lyricTimer)` 作废上一首尚未触发的重试，`myGen !== gen` 的迟到响应直接丢弃。
+  3. **界面区分状态** — `lyric:missing` 载荷加 `willRetry`；渲染层新增纯函数 `missingHint(reason, willRetry)` 映射「歌词重试中 / 歌词获取失败 / 暂无同步歌词 / 歌词解析失败 / 暂无歌词」，`showTitle` 加 `hint` 参数把它拼在 `♪ 歌名` 后面（Bootstrap 回放 `lastOutcome` 时也带上 `willRetry`）。preload 是整包转发载荷的，不需要改。
+- 测试（先红后绿，`diagnosing-bugs` Phase 5）：
+  - 新增 `src/test/lyric-retry.spec.ts`（6 项）：退避序列、限流可重试、用完放弃、`not_found`/`unsynced`/`parse` 从不重试、非法 `failedAttempts`、`isTransientLyricReason` 分类。
+  - `src/test/lrclib-client.spec.ts` 加 3 项「超时分层」：`slowStub()` 用**真实计时器并真正响应 `AbortSignal`**（否则超时形同虚设，测了等于没测）。三个断言分别是——慢搜索 900ms 在 `searchTimeoutMs: 5000` 下仍命中；把 `searchTimeoutMs` 压到 400 才判 `network`（证明限的是搜索自己的线，不是没设限）；`/api/get` 在 `timeoutMs: 300` 下 900ms 仍超时（证明它没被搜索的放宽拖累）。
+  - 红/绿证据：`git stash push -- src/main/lrclib/client.ts` 后跑该 spec → 超时分层用例失败；恢复后全绿。`npm test` **144/144**（原 135 + 9）。
+- 端到端真机验证（不看代码看日志）：`npm run build` 后把本轮改动的文件同步进 `release/LyricOverlay/resources/app/`（`src/main/main.mjs`、`src/main/lrclib/client.ts`、`src/shared/lyricRetry.ts`、`dist/renderer.js`），重启打包版，`%APPDATA%\lyric-overlay\overlay.log` 出现
+  `17:07:23.103Z [lyric] gen=1 missing network attempt=1 retry in 3000ms` → `17:07:23.108Z [r] lyric missing gen=1 reason=network retrying` → `17:07:34.544Z [lyric] gen=1 ok level=word lines=24`。
+  一次真实的 network 失败在 11 秒后自己恢复成词级同步；`.tmp/fixed.png` 截图确认卡拉 OK 文本正常渲染（"You know I believe in how"）。
+- 文档：README 特性加「歌词取不到时会自己再来一次」、架构节写清两个超时与失败原因分层、测试数 135→144、已知限制补「只重试 3 次」；AGENTS.md 测试数同步到 144、文件地图补 `lyricRetry.ts`、§5 新增「歌词韧性」不变量。
+- 顺带清掉一条积压：原「未完成」里的「贴顶改动尚未在打包版生效」——同步打包版时 `dist/renderer.js` 已是当前源码产物，贴顶与歌词韧性一起在打包版生效。
+- 踩坑记录：
+  - git bash 把 `tasklist /FI` 的 `/FLAG` 当路径改写 → 一律 `MSYS_NO_PATHCONV=1`；`tasklist`/`netstat` 输出是 GBK，要 `| iconv -f GBK -t UTF-8`。
+  - 独立 Electron harness 的 stdout 在 detached 启动时拿不到（ heartbeat 卡在 `imported-electron`，60s 不进 `whenReady`），`new URL(...).pathname` 还会给出 percent-encoded 的 `D:/Qoder%20work%20space/...` 路径。放弃 harness，直接用打包版本身 + 它的 `overlay.log` 当反馈回路——更干净也更可信。
+  - 把整份 LRCLIB JSON 当 argv 传给脚本会 `Argument list too long`，改成 stdin 管道。
+  - 编辑 AGENTS.md 时用条目前缀做 `old_string` 把「跟随 Spotify 启动」的开头吞掉了，已修复并核对 diff。
 
 ## 2026-12-18 计划任务改为无控制台启动（消除终端弹窗）
 
