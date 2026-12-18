@@ -7,7 +7,7 @@
 
 - 技术栈：Electron 45 + esbuild + Node 原生测试（135 项），Windows x64 / SMTC 播放源。
 - 已交付：逐字卡拉 OK、8 大行星主题 + 经典/自适应主题、11 种通用动效 + 15 种主题专属动效、BB-8 控制、迷你播放器（上一首/静音/音量/分段播放模式/下一首）、进度条拖动跳转、队列点击切歌、右下角缩放、编辑模式、托盘与全局快捷键、按歌曲记忆的词偏、跟随 Spotify 启停（计划任务拉起 + Spotify 退出后自动退出）、歌词卡片贴住窗口上沿（可齐平贴屏幕顶）。
-- 最近提交：本轮「歌词卡片贴顶」（已推送 `origin/main`，与本地 HEAD 一致）。
+- 最近提交：`计划任务改用 pythonw 无控制台启动` 与首条日志更新已推送 `origin/main`（`961576d`）；**「三个弹窗计划任务全部禁用收口」这条日志（`05d55f0`）尚未推送**——2026-12-18 晚本机 github.com:443 不可达且 `127.0.0.1:7890` 代理未在监听，`git push` 直连与走代理都失败。恢复网络后先 `git ls-remote origin refs/heads/main` 核对，再 `git push origin main`。
 - 工作区：干净。
 - 已启用状态：本机打包版计划任务 `LyricOverlayFollowSpotify` **已禁用**（用户要求「全部退出」，见 2026-12-18 记录末段），`cfg.followSpotify` 仍为 true；悬浮层不再自动拉起，需手动启动 `release\LyricOverlay\LyricOverlay.exe`。
 
