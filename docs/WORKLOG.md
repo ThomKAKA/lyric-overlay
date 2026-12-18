@@ -7,20 +7,19 @@
 
 - 技术栈：Electron 45 + esbuild + Node 原生测试（144 项），Windows x64 / SMTC 播放源。
 - 已交付：逐字卡拉 OK、8 大行星主题 + 经典/自适应主题、11 种通用动效 + 15 种主题专属动效、BB-8 控制、迷你播放器（上一首/静音/音量/分段播放模式/下一首）、进度条拖动跳转、队列点击切歌、右下角缩放、编辑模式、托盘与全局快捷键、按歌曲记忆的词偏、跟随 Spotify 启停（计划任务拉起 + Spotify 退出后自动退出）、歌词卡片贴住窗口上沿（可齐平贴屏幕顶）、歌词网络失败退避重试与状态区分提示。
-- 最近提交：本地 HEAD `ebf26f9`；`origin/main` 停在 `961576d`——`05d55f0`、`ebf26f9` 与本轮歌词韧性改动**一起待推送**（github.com 直连 `Recv failure: Connection was reset`，需走 `127.0.0.1:7890` 代理）。
-- 工作区：本轮改动未提交（`src/main/main.mjs`、`src/main/lrclib/client.ts`、`src/shared/lyricRetry.ts`(新)、`src/renderer/main.ts`、两个 spec、README/AGENTS/WORKLOG）。
+- 最近提交：`2646389 修复歌词取不到后永久空白：超时分层、退避重试与状态区分` 已推送，`origin/main` 与本地 HEAD 一致（`git ls-remote` 核对）；此前积压的 `05d55f0`、`ebf26f9` 随同一次 push 上线。本机 github 直连仍时有 `Failed to connect ... port 443`，推送/核对失败时走 `HTTPS_PROXY=http://127.0.0.1:7890`。
+- 工作区：干净（本轮 9 个文件已提交）。
 - 已启用状态：本机打包版 `release\LyricOverlay\LyricOverlay.exe` 已用本轮源码重新打包并重启，日志里能看到重试节拍（`missing network attempt=1 retry in 3000ms` → `ok level=word`）；计划任务 `LyricOverlayFollowSpotify` **仍是禁用**（用户要求「全部退出」），`cfg.followSpotify` 仍为 true，悬浮层需手动启动。
 
 ## 未完成 / 下一步
 
-1. **推送积压**：`05d55f0`、`ebf26f9` 与本轮歌词韧性提交都还在本地。github 直连被重置，先 `git ls-remote origin refs/heads/main` 核对，再用 `HTTPS_PROXY/HTTP_PROXY=http://127.0.0.1:7890` 推送。
-2. **新提示文案未目检**：「歌词重试中 / 歌词获取失败 / 暂无同步歌词 / 暂无歌词」只由日志 `[r] lyric missing gen=1 reason=network retrying` 证明渲染层收到了 `willRetry`，没有截到图（验证时段里播的歌都有词）。要补图需换一首 LRCLIB 无收录的歌，或直接 `--demo` 断网跑一次。
-3. **生成器仍会写回 cmd（暂搁）**：本机任务已禁用，所以短期不会复现弹窗；但 `src/shared/autostart.ts` 的 `launcherScript()`/`taskXml()` 依旧生成 `follow-spotify.cmd` 作为 `<Command>`，一旦重新启用后用户再开关 `followSpotify`、重装或重新注册，cmd.exe 的控制台窗口就会重新每 30 秒闪一次。届时三选一：注册时用探测到的 `pythonw.exe` + 生成 `.pyw`；任务动作改为 `LyricOverlay.exe --follow-spotify` 并在主进程极早期判定后退出（无外部依赖，但每次空转要起一次 Electron）；或维持 cmd 并接受弹窗。
-4. **可选跟进（等用户决定）**：非队列态把窗口拉高时，多余高度会变成卡片下方的隐形空白，缩放句柄在跨过 `h≥340 且 h≥0.8w` 之前不跟着变长（实测 1103×603 时卡片只到 93px）。若要消除，可在缩放松手时对 `tallMix=0` 的窗口把高度收到卡片自然高度。
-5. **自动退出分支未实测**：`shouldQuitWithSpotify` 有单元测试，但缺少真机证据——需要用户正常关闭 Spotify（`taskkill /IM Spotify.exe` 只能杀掉子进程，主程序仍在播放），观察悬浮层是否在 15 秒内退出；Spotify 重新打开后应在 ≤30 秒内被计划任务拉起。（当前任务是禁用状态，这条要等重新启用后再验。）
-6. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
-7. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
-8. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
+1. **新提示文案未目检**：「歌词重试中 / 歌词获取失败 / 暂无同步歌词 / 暂无歌词」只由日志 `[r] lyric missing gen=1 reason=network retrying` 证明渲染层收到了 `willRetry`，没有截到图（验证时段里播的歌都有词）。要补图需换一首 LRCLIB 无收录的歌，或直接 `--demo` 断网跑一次。
+2. **生成器仍会写回 cmd（暂搁）**：本机任务已禁用，所以短期不会复现弹窗；但 `src/shared/autostart.ts` 的 `launcherScript()`/`taskXml()` 依旧生成 `follow-spotify.cmd` 作为 `<Command>`，一旦重新启用后用户再开关 `followSpotify`、重装或重新注册，cmd.exe 的控制台窗口就会重新每 30 秒闪一次。届时三选一：注册时用探测到的 `pythonw.exe` + 生成 `.pyw`；任务动作改为 `LyricOverlay.exe --follow-spotify` 并在主进程极早期判定后退出（无外部依赖，但每次空转要起一次 Electron）；或维持 cmd 并接受弹窗。
+3. **可选跟进（等用户决定）**：非队列态把窗口拉高时，多余高度会变成卡片下方的隐形空白，缩放句柄在跨过 `h≥340 且 h≥0.8w` 之前不跟着变长（实测 1103×603 时卡片只到 93px）。若要消除，可在缩放松手时对 `tallMix=0` 的窗口把高度收到卡片自然高度。
+4. **自动退出分支未实测**：`shouldQuitWithSpotify` 有单元测试，但缺少真机证据——需要用户正常关闭 Spotify（`taskkill /IM Spotify.exe` 只能杀掉子进程，主程序仍在播放），观察悬浮层是否在 15 秒内退出；Spotify 重新打开后应在 ≤30 秒内被计划任务拉起。（当前任务是禁用状态，这条要等重新启用后再验。）
+5. 用户实机确认分段键左右两半的点击与高亮；如需更明显的分组感可调分隔线/底色。
+6. 用户实机确认逐字推进与词偏手感；若某首歌仍整体偏，直接用词偏校准，数值会按歌曲记住。
+7. 可选项：主题切换回退「流光」的 UI 复核；15 个专属动效逐一目检。
 
 ## 2026-12-19 歌词取不到：超时分层 + 退避重试 + 界面区分状态
 
